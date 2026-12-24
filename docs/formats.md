@@ -81,7 +81,8 @@ left-handed: x right, y up, z forward. Front faces are clockwise.
 Vertex buffer: Direct3D FVF code at +0x10, u16 vertex size at +0x14, u16 vertex
 count at +0x16, u16 triangle count at +0x18, u16 submesh count at +0x1a. The FVF
 codes in use are 0x12, 0x52, 0x112, 0x152 and 0x252: position and normal,
-optionally followed by a color and one or two texture coordinates.
+optionally followed by a color and one or two texture coordinates. Their V
+counts from the bottom of the image, unlike usual in Direct3D.
 
 Then, for each buffer, its submeshes of 32 bytes, followed by their u16 indices:
 

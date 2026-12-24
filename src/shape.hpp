@@ -24,7 +24,7 @@ struct Vertex
   Vec3 position;
   Vec3 normal;
   std::uint32_t diffuse = 0xffffffff; ///< 0xAARRGGBB
-  std::array<float, 2> uv{};
+  std::array<float, 2> uv{}; ///< from the top left of the image
   std::array<float, 2> uv2{};
 };
 

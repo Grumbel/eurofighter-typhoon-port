@@ -123,8 +123,9 @@ Mesh parse_mesh(Bytes data)
       offset += 12;
       if (buffer.fvf & FVF_NORMAL) { vertex.normal = read_vec3(in, offset); offset += 12; }
       if (buffer.fvf & FVF_DIFFUSE) { vertex.diffuse = in.u32(offset); offset += 4; }
-      if (texcoord_count(buffer.fvf) > 0) { vertex.uv = {in.f32(offset), in.f32(offset + 4)}; offset += 8; }
-      if (texcoord_count(buffer.fvf) > 1) { vertex.uv2 = {in.f32(offset), in.f32(offset + 4)}; }
+      // V counts from the bottom of the image
+      if (texcoord_count(buffer.fvf) > 0) { vertex.uv = {in.f32(offset), 1 - in.f32(offset + 4)}; offset += 8; }
+      if (texcoord_count(buffer.fvf) > 1) { vertex.uv2 = {in.f32(offset), 1 - in.f32(offset + 4)}; }
       buffer.vertices.push_back(vertex);
     }
     vertex_pos += stride * vertex_count;

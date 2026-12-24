@@ -102,7 +102,7 @@ int main()
   CHECK(mesh.triangle_count() == 1);
   CHECK(mesh.materials == std::vector<std::string>{"Metal"});
   CHECK(mesh.buffers.at(0).vertices.at(1).normal.y == 14);
-  CHECK(mesh.buffers.at(0).vertices.at(2).uv[1] == 27);
+  CHECK(mesh.buffers.at(0).vertices.at(2).uv[1] == 1 - 27);
   CHECK(throws([] { parse_mesh(make_mesh(3)); }));
   CHECK(throws([] { parse_mesh(make_mesh(2, 1)); }));
   CHECK(parse_mesh(make_mesh(1, 1)).buffers.at(0).submeshes.at(0).indices == (std::vector<std::uint16_t>{1, 2, 2}));

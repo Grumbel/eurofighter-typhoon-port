@@ -20,6 +20,19 @@ The MIDI hang needs nothing but a call to `midiOutGetNumDevs()` to reproduce.
 winmm unloads mmdevapi again, whose `DRV_FREE` then waits forever for the
 `mmdevapi_midi_notify` thread, which is spinning.
 
+## Input
+
+DirectInput joysticks work, an Xbox 360 pad was picked up as joystick 0 without
+any setup. Wine also delivers its input while the game is in the background, so
+using the pad in another program at the same time will steer and fire here too.
+
+## Status
+
+Played through: player selection, starting a wartime campaign, news videos,
+mission roster, take-off and flight from the cockpit. Tested in a virtual
+display with software rendering and muted sound. Not tested yet: `--fullscreen`,
+audible sound, performance on a real GPU, multiplayer.
+
 ## Command line switches of typhoon.exe
 
 Found in the executable; pass them after `--`. Only those with a description

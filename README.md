@@ -18,21 +18,24 @@ installation itself is never modified.
 ## Tools
 
 `typhoondat` lists and extracts the game's archives, `typhoonview` shows its 3D
-models. Both only read the game files.
+models and `typhoonworld` flies over its map of Iceland. All of them only read the
+game files.
 
     nix run .#typhoonview                  # finds the Steam installation itself
     nix run .#typhoonview -- obj/aircraft/tornado/hmf/tornado.hmf
+    nix run .#typhoonworld
+    nix run .#typhoonworld -- --place Akureyri
     nix run .#typhoondat -- list typhoon.dat '*.hmf'
     nix run .#typhoondat -- extract typhoon.dat -o out --png
     nix run .#typhoondat -- obj typhoon.dat -o out obj/aircraft/typhoon/hmf/typhoon.hmf
 
-Use `--help` for all options and the keys of the viewer. Without Nix, build them
+Use `--help` for all options and the keys of the viewers. Without Nix, build them
 with CMake, a C++23 compiler, SDL3 and OpenGL.
 
 ## Roadmap
 
 1. Run the original under Wine: see [docs/wine.md](docs/wine.md)
 2. Reverse engineer the data formats: see [docs/formats.md](docs/formats.md)
-3. Asset extractor and model viewer: done, see above
+3. Asset extractor, model and terrain viewer: done, see above
 4. Native C++ port with SDL3 and OpenGL or Vulkan
 5. Gamepads, VR through OpenXR and other enhancements

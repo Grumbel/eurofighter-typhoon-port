@@ -152,11 +152,28 @@ pose if none of the animations reaches the unrotated mesh.
 Units: meshes in `obj\` are in meters, but translations in HMF and ANI are in
 centimeters. In `scenes\`, both have the same unit.
 
-## Terrain: worlds\ice
+## World: worlds\ice
 
-`bmf\genNNNN.fvf` is the mesh of a tile of 8500 x 8500 units, `genNNNN.dem` its height map,
-`burnNNNN.fvf` a further mesh, apparently a burnt version. 113 of the 1182 `gen` meshes do not cover their
-whole tile.
+The map is Iceland with 100 x 100 tiles of 8500 x 8500 m. X is east, Z is north
+and Y is up from sea level, in meters. Everything is described by text files:
+
+- `scripts\800\800.wld`: size of the grid (`LANDSCAPE`), the tile to use for the
+  sea (`DEFAULT_TILE`), the environments to load (`ENV`), clouds, roads.
+- `environments\NAME.env`: 6986 objects, with names of the airfields and towns.
+  `ADDOBJ model.HMF SCALE s AT x, y, z ROT x, y, z`. The height is absolute, a full
+  turn is 65536 and the heading is clockwise. The scale is for translations inside
+  of the HMF, as meshes already are in meters.
+- `scripts\roads.spd`: center lines of roads in km. The roads themselves are part
+  of the tiles.
+- `sea.dat`: 100 x 100 bytes, 0 for tiles with land.
+
+`bmf\genNNNN.fvf` is the mesh of a tile, `genNNNN.dem` its height map. The number is
+row * 100 + column, counted from the south west, and the mesh is relative to the
+center of the tile: tile 4033 is centered at x = 33.5 * 8500, z = 40.5 * 8500.
+
+Airfields, towns and fields are flat models (scale 1.00, `overlay.env`), and the
+terrain below them is not part of the tile. It is in `burnNNNN.fvf` instead, for
+the 260 tiles listed in `burnt.dat` (u32 each).
 
 DEM: u32 sample type (0 u8, 1 u16), u32 width, u32 height, f32 cell width, f32
 cell height, the reciprocals of both, samples. The value -2 (0xfe, 0xfffe) seems

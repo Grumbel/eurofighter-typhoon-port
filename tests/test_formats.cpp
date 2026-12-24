@@ -7,6 +7,7 @@
 
 #include "archive.hpp"
 #include "model.hpp"
+#include "world.hpp"
 
 using namespace typhoon;
 
@@ -171,6 +172,22 @@ int main()
   CHECK(image.has_alpha && !image.blend && image.rgba[3] == 0);
   CHECK(image.rgba[4] == 255 && image.rgba[6] == 0 && image.rgba[7] == 255);
   CHECK(image.rgba[8] == 0 && image.rgba[10] == 255);
+
+  Archive const world_archive(make_archive({
+    {"worlds\\x\\scripts\\1\\1.wld", text("; comment\r\nDEFAULT_TILE sea.bmf\r\nLANDSCAPE bmf, gen, 100, 50, 8500, 8000\r\nENV  town ;x\r\n")},
+    {"worlds\\x\\environments\\town.env", text(
+      "START_GROUP \"A\" 0 AT 10 20\nADDOBJ HUT.HMF SCALE 0.01 AT 100, 3, 200 ROT 0, 16384, 0 NAME NONE INDEX 0 GROUP A INDEX 0\nEND_GROUP\n")},
+  }));
+  World const world = load_world(world_archive, "worlds/x/scripts/1/1.wld");
+  CHECK(world.tile_path(7, 3) == "worlds\\x\\bmf\\gen0307.fvf");
+  CHECK(world.infill_path(7, 3) == "worlds\\x\\bmf\\burn0307.fvf");
+  CHECK(!world.objects.at(0).ground);
+  CHECK(world.default_tile == "worlds\\x\\bmf\\sea.fvf");
+  CHECK(world.rows == 50 && world.tile_depth == 8000);
+  CHECK(world.places.size() == 1 && world.places[0].name == "A" && world.places[0].z == 20);
+  CHECK(world.objects.size() == 1 && world.objects[0].model == "hut.hmf" && world.objects[0].y == 3);
+  CHECK(std::abs(world.objects[0].heading - 1.5708f) < 0.001f);
+  CHECK(throws([] { World().parse_environment(bytes("ADDOBJ HUT.HMF SCALE\n")); }));
 
   if (failures == 0) { std::cout << "all tests passed\n"; }
   return failures == 0 ? 0 : 1;

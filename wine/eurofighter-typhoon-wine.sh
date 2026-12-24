@@ -119,6 +119,9 @@ fi
 # Wine 11.0 hangs in midiOutGetNumDevs() with the default pulse audio driver,
 # which freezes the game on every news video.  The alsa driver is fine, and
 # still ends up in PipeWire/PulseAudio through the ALSA default device.
+#
+# The game changes the gamma ramp, which on X11 affects the whole monitor and
+# not just the window.  NoGamma stops the game, UseXVidMode stops Wine.
 REGFILE="$DATA_DIR/launcher.reg"
 cat > "$REGFILE" <<EOF
 REGEDIT4
@@ -136,9 +139,13 @@ REGEDIT4
 "Preferred Height"=dword:$(printf %08x "$HEIGHT")
 "maxxrez"=dword:$(printf %08x "$WIDTH")
 "maxyrez"=dword:$(printf %08x "$HEIGHT")
+"NoGamma"=dword:00000001
 
 [HKEY_CURRENT_USER\\Software\\Wine\\Drivers]
 "Audio"="alsa"
+
+[HKEY_CURRENT_USER\\Software\\Wine\\X11 Driver]
+"UseXVidMode"="N"
 
 [HKEY_CURRENT_USER\\Software\\Wine\\Explorer]
 $DESKTOP

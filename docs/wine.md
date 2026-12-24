@@ -11,6 +11,7 @@ Steam (build 242461).
 | Settings and saves are lost | `HovAppData` registry value missing (normally set by Steam's `installscript.vdf`) | Value is set, game is mirrored to `C:\Typhoon` |
 | Freeze when a news video is played | Wine bug: `midiOutGetNumDevs()` never returns with the pulse audio driver. DirectShow calls it while looking for an audio renderer | `HKCU\Software\Wine\Drivers`, `Audio=alsa` |
 | Crash when a news video is played | Wine built without GStreamer (`wineWow64Packages.stable`) has no media splitters, and the game does not handle that | `wineWow64Packages.stableFull` |
+| Whole monitor turns dark, also outside the game | The game sets a gamma ramp, which on X11 applies to the entire monitor | `NoGamma=1` in the game's registry key and `UseXVidMode=N` for Wine |
 | Black screen instead of the intro | Uses the DirectShow Overlay Mixer (`CLSID_OverlayMixer`), which Wine does not implement | `-nointro` |
 
 `avi/outrowin.avi` and `avi/outrolost.avi`, shown at the end of the campaign, may
@@ -19,6 +20,9 @@ be affected by the intro problem as well; this is untested.
 The MIDI hang needs nothing but a call to `midiOutGetNumDevs()` to reproduce.
 winmm unloads mmdevapi again, whose `DRV_FREE` then waits forever for the
 `mmdevapi_midi_notify` thread, which is spinning.
+
+If the monitor is dark because of an older version of the launcher, reset it with
+`xrandr --output NAME --gamma 1:1:1`.
 
 ## Input
 

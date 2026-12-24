@@ -29,6 +29,7 @@ struct Model
     int parent;
     Vec3 translation;
     std::vector<Level> levels;
+    std::array<float, 9> rotation{1, 0, 0, 0, 1, 0, 0, 0, 1}; ///< of the rest pose
   };
 
   std::string path;
@@ -71,6 +72,7 @@ public:
   std::vector<Animation> animations(Model const& model) const;
 
 private:
+  void set_rest_pose(Model& model) const;
   std::optional<Bytes> find(std::string const& base, std::string const& file) const;
 
   Archive const& m_archive;

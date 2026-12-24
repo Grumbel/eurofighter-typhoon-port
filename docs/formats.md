@@ -106,16 +106,31 @@ A table of (u32 id, u16 offset, u16 size), ended by id 0:
 | Id | Content |
 |----|---------|
 | 6 | Diffuse, ambient, specular, emissive as RGBA floats, power |
-| 5, 3 | Shorter or older forms of the colors |
+| 3 | Older form of the colors: specular, diffuse, emissive as RGB floats, alpha. 252 materials only have this one |
+| 5 | Meaning open |
 | 4 | Texture stages of 72 bytes, name at +0x28 (16 bytes) |
 | 2 | u32 flags, u32 mask of textures |
 | 1 | u32 1 |
 
-Known flags: 0x400 use the alpha of the diffuse color, 0x800 glow (the color is
-emissive). The others are open.
+| Flag | Meaning |
+|------|---------|
+| 0x4 | No lighting |
+| 0x10 | No fog (never used) |
+| 0x20 | Additive blending (ONE, ONE), e.g. reflections on glass |
+| 0x40 | Alpha blending (SRCALPHA, INVSRCALPHA) |
+| 0x100 | Specular highlights |
+| 0x200 | Do not write to the depth buffer |
+| 0x400 | Use the alpha of the diffuse color, otherwise it is 1 |
+| 0x800 | Glow: the color goes into emissive |
+| 0x1000 | A third way of blending (never used) |
 
-The texture is `textures\NAME.dds`, or NAME with `_at` or `_ab` appended. Those
-suffixes exist in the game's code and on disk, their exact difference is open.
+0x40 is also set on most opaque materials, it only selects how to blend in case
+the texture or color is transparent. 0x2 is always set and ignored by the game.
+
+The game looks for the texture as `textures\NAME.dds`, `NAME_AB.dds` and
+`NAME_AT.dds`, in that order. `_AB` files are all DXT2 or DXT3 and thus have
+gradual alpha, `_AT` files are all DXT1 with on/off alpha. The names presumably
+stand for alpha blend and alpha test.
 
 ## Text formats: .dmf, .hmf, .ani
 
@@ -124,9 +139,14 @@ suffixes exist in the game's code and on disk, their exact difference is open.
 - **HMF**: components (`ComponentShape name file.dmf`) and objects with
   `Identifier`, `ComponentShape`, `Parent` and `Translation` relative to the
   parent. Rotation angles exist, but are 0 in all files.
-- **ANI**: one `FrameList` per part, named like the object. A frame is a number, a 3x3
-  matrix for row vectors and a translation, both relative to the parent. The
-  playback speed is open, the viewer uses 30 frames per second.
+- **ANI**: one `FrameList` per part, named like the object. A frame is a 3x3 matrix for row vectors and a translation, both relative to the parent. The
+  game plays those of vehicles with 10 frames per second. Cutscene scripts set
+  their own speed with `FPS`, mostly 30, the default is 60.
+
+The game places control surfaces by their deflection: 0 is the first frame of
+the animation, 1 the last one. Some meshes, like the slats of the Typhoon, are not
+in place without that. The tools use the frame with the least rotation as rest
+pose if none of the animations reaches the unrotated mesh.
 
 Units: meshes in `obj\` are in meters, but translations in HMF and ANI are in
 centimeters. In `scenes\`, both have the same unit.

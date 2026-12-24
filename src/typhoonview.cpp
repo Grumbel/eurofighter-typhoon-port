@@ -116,7 +116,7 @@ out vec4 fragment;
 void main()
 {
   vec4 color = texture(image, v_texcoord) * v_color * diffuse;
-  if (color.a < 0.02) { discard; }
+  if (color.a <= 0.004) { discard; }
   if (light.w > 0.0 && dot(v_normal, v_normal) > 0.0) {
     vec3 n = normalize(v_normal);
     color.rgb *= 0.45 + 0.65 * max(dot(n, light.xyz), 0.0) + 0.1 * n.y;
@@ -143,7 +143,7 @@ GLuint compile(GLenum type, char const* source)
 struct Texture
 {
   GLuint id = 0;
-  bool has_alpha = false;
+  bool blend = false;
 };
 
 struct DrawCall
@@ -154,8 +154,10 @@ struct DrawCall
   std::size_t offset;
   std::array<float, 4> diffuse;
   Texture texture;
-  bool glow;
-  bool transparent;
+  bool lit;
+  bool additive;
+  bool blend;
+  bool depth_write;
 };
 
 /// A model on the GPU
@@ -181,17 +183,18 @@ public:
             std::string const& name = level.mesh->materials[submesh.material];
             Material const material = loader.material(model.base, name).value_or(Material{});
             DrawCall call{i, level.mesh.get(), static_cast<GLsizei>(submesh.indices.size()), indices.size(),
-                          material.diffuse, {}, material.glow(), false};
+                          material.diffuse, {}, material.lit(), material.additive(), false, true};
             call.diffuse[3] = material.alpha();
             call.texture = texture(loader, model.base, material.textures.empty() ? "" : material.textures.front());
-            call.transparent = call.glow || call.texture.has_alpha || call.diffuse[3] < 1;
+            call.blend = call.additive || call.texture.blend || call.diffuse[3] < 1;
+            call.depth_write = !call.blend && !(material.flags & Material::FLAG_NO_DEPTH_WRITE);
             for (std::uint16_t const index : submesh.indices) { indices.push_back(base + index); }
             m_calls.push_back(call);
           }
         }
       }
     }
-    std::stable_partition(m_calls.begin(), m_calls.end(), [](DrawCall const& call) { return !call.transparent; });
+    std::stable_partition(m_calls.begin(), m_calls.end(), [](DrawCall const& call) { return !call.blend; });
 
     gl::GenVertexArrays(1, &m_array);
     gl::BindVertexArray(m_array);
@@ -230,12 +233,12 @@ private:
     auto const it = m_textures.find(key);
     if (it != m_textures.end()) { return it->second; }
 
-    Image image{1, 1, false, {255, 255, 255, 255}};
+    Image image{1, 1, false, false, {255, 255, 255, 255}};
     if (!key.empty()) {
       if (auto found = loader.texture(base, key)) { image = std::move(*found); }
       else { std::cerr << "missing texture: " << key << "\n"; }
     }
-    Texture result{0, image.has_alpha};
+    Texture result{0, image.blend};
     glGenTextures(1, &result.id);
     glBindTexture(GL_TEXTURE_2D, result.id);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(image.width), static_cast<GLsizei>(image.height), 0,
@@ -328,8 +331,10 @@ public:
     while (!m_quit) {
       for (SDL_Event event; SDL_PollEvent(&event);) { handle(event); }
       Uint64 const now = SDL_GetTicks();
-      // The speed the game uses is not known, this one looks reasonable
-      if (!m_paused) { m_frame += static_cast<double>(now - last) * 0.03; }
+      // The game uses 10 frames per second for vehicles, cutscenes have their
+      // own setting, which is 30 for most of them
+      double const speed = m_model.path.starts_with("scenes\\") ? 0.03 : 0.01;
+      if (!m_paused) { m_frame += static_cast<double>(now - last) * speed; }
       last = now;
       int width = 0, height = 0;
       SDL_GetWindowSizeInPixels(m_window, &width, &height);
@@ -359,7 +364,7 @@ public:
     std::size_t const stride = static_cast<std::size_t>(width) * 4;
     std::vector<std::uint8_t> pixels(stride * static_cast<std::size_t>(height));
     glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
-    Image image{static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), false, {}};
+    Image image{static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), false, false, {}};
     for (std::size_t y = static_cast<std::size_t>(height); y-- > 0;) {
       for (std::size_t x = 0; x < stride; ++x) { image.rgba.push_back(x % 4 == 3 ? 255 : pixels[y * stride + x]); }
     }
@@ -522,9 +527,10 @@ private:
       if (m_model.mesh(call.node, m_distance) != call.mesh) { continue; }
       gl::UniformMatrix4fv(uniform("model"), 1, GL_FALSE, matrices[call.node].data());
       gl::Uniform4f(uniform("diffuse"), call.diffuse[0], call.diffuse[1], call.diffuse[2], call.diffuse[3]);
-      gl::Uniform4f(uniform("light"), 0.37f, 0.74f, -0.56f, call.glow ? 0.0f : 1.0f);
-      glBlendFunc(GL_SRC_ALPHA, call.glow ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
-      glDepthMask(call.glow || call.diffuse[3] < 1 ? GL_FALSE : GL_TRUE);
+      gl::Uniform4f(uniform("light"), 0.37f, 0.74f, -0.56f, call.lit ? 1.0f : 0.0f);
+      if (call.additive) { glBlendFunc(GL_ONE, GL_ONE); }
+      else { glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); }
+      glDepthMask(call.depth_write ? GL_TRUE : GL_FALSE);
       glBindTexture(GL_TEXTURE_2D, call.texture.id);
       glDrawElements(GL_TRIANGLES, call.count, GL_UNSIGNED_INT,
                      reinterpret_cast<void const*>(call.offset * sizeof(std::uint32_t)));

@@ -54,6 +54,7 @@ std::vector<NodeTransform> pose(Model const& model, Animation const* animation, 
   std::vector<NodeTransform> result;
   for (auto const& node : model.nodes) {
     NodeTransform local;
+    local.rotation = node.rotation;
     local.translation = node.translation;
     if (animation) {
       for (auto const& track : animation->tracks) {
@@ -150,6 +151,7 @@ Model ModelLoader::load(std::string const& filename) const
   } else {
     throw std::runtime_error("not a model: " + model.path);
   }
+  if (model.scale != 1) { set_rest_pose(model); }
   return model;
 }
 
@@ -163,12 +165,42 @@ std::optional<Material> ModelLoader::material(std::string const& base, std::stri
 std::optional<Image> ModelLoader::texture(std::string const& base, std::string const& name) const
 {
   std::string const file = "textures\\" + normalize_path(name);
-  // The suffixes stand for textures with alpha channel
-  for (std::string const suffix : {"", "_at", "_ab"}) {
+  // Same order as the game: opaque, alpha blended, alpha tested
+  for (std::string const suffix : {"", "_ab", "_at"}) {
     if (auto const data = find(base, file + suffix + ".dds")) { return parse_dds(*data); }
   }
   if (auto const data = find(base, file + ".bmp")) { return parse_bmp(*data); }
   return std::nullopt;
+}
+
+void ModelLoader::set_rest_pose(Model& model) const
+{
+  // Some control surfaces are modelled along an axis and only brought into
+  // place by their animation, which the game always applies. Use the frame
+  // with the least rotation for those.
+  auto const all = animations(model);
+  for (auto& node : model.nodes) {
+    std::string const name = normalize_path(node.name);
+    Animation::Frame const* best = nullptr;
+    float best_trace = -2;
+    for (auto const& animation : all) {
+      for (auto const& track : animation.tracks) {
+        if (normalize_path(track.node) != name) { continue; }
+        for (auto const& frame : track.frames) {
+          float const trace = frame.rotation[0] + frame.rotation[4] + frame.rotation[8];
+          if (trace > best_trace) {
+            best = &frame;
+            best_trace = trace;
+          }
+        }
+      }
+    }
+    // 3 means no rotation at all, in which case the hierarchy is right already
+    if (best && best_trace < 2.99f) {
+      node.rotation = best->rotation;
+      node.translation = best->translation;
+    }
+  }
 }
 
 std::vector<Animation> ModelLoader::animations(Model const& model) const

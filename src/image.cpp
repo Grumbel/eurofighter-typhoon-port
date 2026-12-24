@@ -53,6 +53,7 @@ Image parse_dds(Bytes data)
   bool const dxt1 = format == "DXT1";
 
   Image image;
+  image.blend = !dxt1;
   image.height = in.u32(12);
   image.width = in.u32(16);
   if (image.width == 0 || image.height == 0 || image.width > 8192 || image.height > 8192) {

@@ -108,6 +108,16 @@ int main()
   CHECK(parse_mesh(make_mesh(1, 1)).buffers.at(0).submeshes.at(0).indices == (std::vector<std::uint16_t>{1, 2, 2}));
   CHECK(throws([&] { parse_mesh(Bytes(mesh_data).first(200)); }));
 
+  // Old material without section 6
+  Writer old;
+  old.put<std::uint32_t>(3).put<std::uint16_t>(24).put<std::uint16_t>(40);
+  old.put<std::uint32_t>(2).put<std::uint16_t>(64).put<std::uint16_t>(8).put<std::uint32_t>(0).put<std::uint32_t>(0);
+  for (float const value : {0.f, 0.f, 0.f, 0.25f, 255.f, 0.f, 1.f, 1.f, 1.f, 0.5f}) { old.put(value); }
+  old.put<std::uint32_t>(0x422).put<std::uint32_t>(0);
+  Material const material = parse_material(old.data);
+  CHECK((material.diffuse == std::array<float, 4>{0.25f, 1, 0, 0.5f}));
+  CHECK(material.alpha() == 0.5f && material.additive() && material.lit() && material.emissive[0] == 0);
+
   LodModel const lods = parse_dmf(bytes("[BeginDmf]\r\nName Part\r\n;LOD x.bmf 1\r\nLOD Part.bmf -10\r\nLOD None 500\r\n[EndDmf]\r\n"));
   CHECK(lods.name == "Part");
   CHECK(lods.levels.size() == 2 && lods.levels[0].mesh == "Part.bmf" && lods.levels[1].mesh.empty());
@@ -144,7 +154,9 @@ int main()
   CHECK(model.mesh(1, 500) == nullptr);
   CHECK((model.distances() == std::vector<float>{0, 500}));
   Vec3 const rest = pose(model, nullptr, 0).at(1).apply({0, 0, 0});
-  CHECK(rest.x == 1 && rest.y == 2);
+  // "a" only appears rotated by 90 degrees in its animation, which therefore
+  // provides the rest pose as well
+  CHECK(rest.x == 3 && rest.y == 0);
   auto const animations = loader.animations(model);
   CHECK(animations.size() == 1);
   // The parent is rotated by 90 degrees and takes the child with it
@@ -156,7 +168,7 @@ int main()
   dds.str("DDS ", 12).put<std::uint32_t>(4).put<std::uint32_t>(4).pad(84).str("DXT1", 4).pad(128);
   dds.put<std::uint16_t>(0x001f).put<std::uint16_t>(0xf800).put<std::uint32_t>(0x00000007);
   Image const image = parse_dds(dds.data);
-  CHECK(image.has_alpha && image.rgba[3] == 0);
+  CHECK(image.has_alpha && !image.blend && image.rgba[3] == 0);
   CHECK(image.rgba[4] == 255 && image.rgba[6] == 0 && image.rgba[7] == 255);
   CHECK(image.rgba[8] == 0 && image.rgba[10] == 255);
 

@@ -65,10 +65,17 @@ struct Material
   std::uint32_t flags = 0;
   std::vector<std::string> textures; ///< one per texture stage, without path
 
+  static constexpr std::uint32_t FLAG_UNLIT = 0x4;
+  static constexpr std::uint32_t FLAG_NO_FOG = 0x10;
+  static constexpr std::uint32_t FLAG_ADDITIVE = 0x20; ///< add to the background
+  static constexpr std::uint32_t FLAG_BLEND = 0x40; ///< usual alpha blending
+  static constexpr std::uint32_t FLAG_SPECULAR = 0x100;
+  static constexpr std::uint32_t FLAG_NO_DEPTH_WRITE = 0x200;
   static constexpr std::uint32_t FLAG_ALPHA = 0x400; ///< use the alpha of the diffuse color
   static constexpr std::uint32_t FLAG_GLOW = 0x800; ///< the color goes into emissive
 
-  bool glow() const { return (flags & FLAG_GLOW) != 0; }
+  bool lit() const { return (flags & (FLAG_UNLIT | FLAG_GLOW)) == 0; }
+  bool additive() const { return (flags & FLAG_ADDITIVE) != 0; }
   float alpha() const { return (flags & FLAG_ALPHA) ? diffuse[3] : 1.0f; }
 };
 

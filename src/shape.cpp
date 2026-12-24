@@ -142,17 +142,27 @@ Material parse_material(Bytes data)
   Reader const in(data);
   Material material;
   // Newer sections come first, older ones repeat the same data for old readers.
+  bool has_colors = false;
   for (std::size_t pos = 0;; pos += 8) {
     std::uint32_t const id = in.u32(pos);
     std::size_t const offset = in.u16(pos + 4);
     std::size_t const size = in.u16(pos + 6);
     if (id == 0) { break; }
     if (id == 6) {
+      has_colors = true;
       // D3DMATERIAL7: diffuse, ambient, specular, emissive, power
       for (std::size_t i = 0; i < 4; ++i) {
         material.diffuse[i] = in.f32(offset + 4 * i);
         material.emissive[i] = in.f32(offset + 0x30 + 4 * i);
       }
+    } else if (id == 3 && !has_colors) {
+      // Specular, diffuse, emissive as RGB, alpha. Some files use 0 to 255,
+      // which Direct3D clamps.
+      for (std::size_t i = 0; i < 3; ++i) {
+        material.diffuse[i] = std::clamp(in.f32(offset + 0x0c + 4 * i), 0.0f, 1.0f);
+        material.emissive[i] = std::clamp(in.f32(offset + 0x18 + 4 * i), 0.0f, 1.0f);
+      }
+      material.diffuse[3] = std::clamp(in.f32(offset + 0x24), 0.0f, 1.0f);
     } else if (id == 2) {
       material.flags = in.u32(offset);
     } else if (id == 4) {
@@ -162,6 +172,7 @@ Material parse_material(Bytes data)
       }
     }
   }
+  if (!has_colors && !(material.flags & Material::FLAG_GLOW)) { material.emissive = {}; }
   return material;
 }
 

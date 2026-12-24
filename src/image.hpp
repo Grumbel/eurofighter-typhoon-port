@@ -16,6 +16,7 @@ struct Image
   std::uint32_t width = 0;
   std::uint32_t height = 0;
   bool has_alpha = false;
+  bool blend = false; ///< alpha has more than two levels
   std::vector<std::uint8_t> rgba; ///< top to bottom, not premultiplied
 };
 

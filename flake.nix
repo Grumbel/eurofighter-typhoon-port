@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-or-later
+{
+  description = "Eurofighter Typhoon (Digital Image Design, 2000) on Linux";
+
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+
+  outputs = { self, nixpkgs }:
+    let
+      # The game is a 32-bit x86 binary, so only x86_64-linux makes sense here.
+      system = "x86_64-linux";
+      pkgs = nixpkgs.legacyPackages.${system};
+    in
+    {
+      packages.${system} = rec {
+        default = eurofighter-typhoon-wine;
+
+        eurofighter-typhoon-wine = pkgs.writeShellApplication {
+          name = "eurofighter-typhoon-wine";
+          # "stable" lacks GStreamer, without which the game crashes on news videos.
+          runtimeInputs = [ pkgs.wineWow64Packages.stableFull pkgs.coreutils pkgs.findutils pkgs.gnused ];
+          text = builtins.readFile ./wine/eurofighter-typhoon-wine.sh;
+        };
+      };
+
+      apps.${system}.default = {
+        type = "app";
+        program = "${self.packages.${system}.default}/bin/eurofighter-typhoon-wine";
+        meta.description = "Run Eurofighter Typhoon under Wine";
+      };
+
+      checks.${system}.default = self.packages.${system}.default;
+    };
+}

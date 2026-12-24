@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-or-later
+cmake_minimum_required(VERSION 3.25)
+project(eurofighter-typhoon LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
+add_compile_options(-Wall -Wextra -Wshadow)
+
+include(CTest)
+include(GNUInstallDirs)
+find_package(OpenMP REQUIRED)
+find_package(OpenGL REQUIRED)
+find_package(SDL3 REQUIRED)
+
+add_library(typhoon STATIC
+  src/archive.cpp src/image.cpp src/model.cpp src/names.cpp src/shape.cpp)
+target_include_directories(typhoon PUBLIC src)
+target_link_libraries(typhoon PRIVATE OpenMP::OpenMP_CXX)
+target_compile_definitions(typhoon PUBLIC
+  TYPHOON_NAMES="${CMAKE_INSTALL_FULL_DATADIR}/eurofighter-typhoon/typhoon.paths")
+
+add_executable(typhoondat src/typhoondat.cpp)
+target_link_libraries(typhoondat PRIVATE typhoon)
+
+add_executable(typhoonview src/typhoonview.cpp)
+target_link_libraries(typhoonview PRIVATE typhoon SDL3::SDL3 OpenGL::GL)
+
+if(BUILD_TESTING)
+  add_executable(test_formats tests/test_formats.cpp)
+  target_link_libraries(test_formats PRIVATE typhoon)
+  add_test(NAME formats COMMAND test_formats)
+endif()
+
+install(TARGETS typhoondat typhoonview)
+install(FILES data/typhoon.paths DESTINATION ${CMAKE_INSTALL_DATADIR}/eurofighter-typhoon)

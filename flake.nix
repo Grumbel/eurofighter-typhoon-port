@@ -22,6 +22,19 @@
           text = builtins.readFile ./wine/eurofighter-typhoon-wine.sh;
         };
 
+        # typhoondat (extractor) and typhoonview (model viewer)
+        typhoon-tools = pkgs.stdenv.mkDerivation {
+          pname = "typhoon-tools";
+          version = "0.1.0";
+          src = pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.unions [ ./CMakeLists.txt ./src ./tests ./data ];
+          };
+          nativeBuildInputs = [ pkgs.cmake pkgs.pkg-config ];
+          buildInputs = [ pkgs.sdl3 pkgs.libGL ];
+          doCheck = true;
+        };
+
         reset-gamma = pkgs.runCommandCC "reset-gamma" {
           buildInputs = [ pkgs.libx11 pkgs.libxxf86vm ];
           meta.mainProgram = "reset-gamma";
@@ -31,12 +44,30 @@
         '';
       };
 
-      apps.${system}.default = {
-        type = "app";
-        program = "${self.packages.${system}.default}/bin/eurofighter-typhoon-wine";
-        meta.description = "Run Eurofighter Typhoon under Wine";
+      apps.${system} = {
+        default = {
+          type = "app";
+          program = "${self.packages.${system}.default}/bin/eurofighter-typhoon-wine";
+          meta.description = "Run Eurofighter Typhoon under Wine";
+        };
+        typhoondat = {
+          type = "app";
+          program = "${self.packages.${system}.typhoon-tools}/bin/typhoondat";
+          meta.description = "List and extract the game's archives";
+        };
+        typhoonview = {
+          type = "app";
+          program = "${self.packages.${system}.typhoon-tools}/bin/typhoonview";
+          meta.description = "View the game's 3D models";
+        };
       };
 
-      checks.${system}.default = self.packages.${system}.default;
+      devShells.${system}.default = pkgs.mkShell {
+        inputsFrom = [ self.packages.${system}.typhoon-tools ];
+      };
+
+      checks.${system} = {
+        inherit (self.packages.${system}) default typhoon-tools;
+      };
     };
 }

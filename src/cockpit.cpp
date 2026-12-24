@@ -44,7 +44,7 @@ Matrix rotation_z(double angle)
 }
 
 /// The aircraft in the middle, its heading is up
-Lines draw_map(World const& world, Aircraft const& aircraft)
+Lines draw_map(World const& world, Aircraft const& aircraft, Traffic const& traffic)
 {
   Lines lines;
   double const heading = aircraft.attitude().heading();
@@ -65,6 +65,22 @@ Lines draw_map(World const& world, Aircraft const& aircraft)
   // The aircraft
   lines.line({MIDDLE, MIDDLE - TEXT * 0.7f}, {MIDDLE, MIDDLE + TEXT * 0.7f});
   lines.line({MIDDLE - TEXT * 0.6f, MIDDLE + TEXT * 0.2f}, {MIDDLE + TEXT * 0.6f, MIDDLE + TEXT * 0.2f});
+
+  // Friends are circles, enemies are triangles, both with their direction
+  for (auto const& plane : traffic.planes()) {
+    if (std::hypot(plane.position.x - aircraft.position().x, plane.position.z - aircraft.position().z) > MAP_RANGE * 0.95) { continue; }
+    auto const [x, y] = project(plane.position.x, plane.position.z);
+    float const size = TEXT * 0.3f;
+    if (plane.enemy) {
+      lines.line({x - size, y + size}, {x + size, y + size});
+      lines.line({x + size, y + size}, {x, y - size});
+      lines.line({x, y - size}, {x - size, y + size});
+    } else {
+      lines.circle({x, y}, size);
+    }
+    double const direction = plane.heading - heading;
+    lines.line({x, y}, {x + f(std::sin(direction)) * TEXT, y - f(std::cos(direction)) * TEXT});
+  }
 
   World::Runway const* nearest = nullptr;
   double distance = 0;
@@ -177,9 +193,9 @@ Cockpit::Cockpit(Scene& scene, Renderer& renderer) :
   }
 }
 
-void Cockpit::draw_screens(Aircraft const& aircraft, Controls const& controls)
+void Cockpit::draw_screens(Aircraft const& aircraft, Controls const& controls, Traffic const& traffic)
 {
-  m_renderer.draw_screen(m_screens[0], draw_map(m_scene.world(), aircraft).points(), GREEN);
+  m_renderer.draw_screen(m_screens[0], draw_map(m_scene.world(), aircraft, traffic).points(), GREEN);
   m_renderer.draw_screen(m_screens[1], draw_systems(aircraft, controls).points(), GREEN);
   m_renderer.draw_screen(m_screens[2], draw_attitude(aircraft).points(), GREEN);
 }

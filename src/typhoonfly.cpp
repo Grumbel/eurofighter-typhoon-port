@@ -8,8 +8,10 @@
 #include <cmath>
 #include <cstdio>
 #include <format>
+#include <functional>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <optional>
 
 #include "archive.hpp"
@@ -17,6 +19,7 @@
 #include "flight.hpp"
 #include "lines.hpp"
 #include "scene.hpp"
+#include "traffic.hpp"
 
 using namespace typhoon;
 
@@ -28,7 +31,7 @@ constexpr double FOOT = 0.3048;
 constexpr double STEP = 1.0 / 120;
 constexpr Renderer::Color GREEN{0.3f, 1.0f, 0.4f};
 
-enum class View { cockpit, chase, tower };
+enum class View { cockpit, chase, tower, other };
 
 struct Options
 {
@@ -42,6 +45,7 @@ struct Options
   double hour = 12;
   double seconds = 0; ///< to simulate before a screenshot
   View view = View::chase;
+  bool other = false; ///< look at the closest other aircraft
   int width = 1280, height = 800;
 };
 
@@ -114,6 +118,9 @@ public:
     if (it == runways.end()) { throw std::runtime_error("airfield not found: " + options.airfield); }
     m_runway = &*it;
 
+    m_traffic = Traffic(load_campaign(archive), m_scene.world(), m_runway->x, m_runway->z);
+    load_traffic();
+
     animate(1);
     m_aircraft = Aircraft(wheel_height());
     restart();
@@ -150,9 +157,12 @@ public:
     }
   }
 
+  void look_at_others() { next_other(); }
+
   void screenshot(std::string const& filename, int width, int height, double seconds)
   {
     for (double t = 0; t < seconds; t += 1.0 / 60) { advance(1.0 / 60); }
+    move_traffic(0);
     m_renderer.screenshot(filename, width, height, [&] { draw(width, height); });
   }
 
@@ -179,6 +189,51 @@ private:
     place_tower();
   }
 
+  /// Shapes for all types of aircraft that are around
+  void load_traffic()
+  {
+    for (auto const& plane : m_traffic.planes()) {
+      auto& visitor = m_visitors[plane.type];
+      if (visitor.shape) { continue; }
+      Model model = m_scene.loader().load(plane.type->model);
+      for (auto& animation : m_scene.loader().animations(model)) {
+        std::string const name = animation.name.substr(0, animation.name.rfind('.'));
+        if (name == plane.type->gear) { apply(model, animation, plane.type->retracted); }
+        if (name == plane.type->propeller) { visitor.propeller = std::move(animation); }
+      }
+      visitor.shape = m_scene.make_shape(std::move(model));
+    }
+  }
+
+  void move_traffic(double seconds)
+  {
+    m_traffic.step(seconds);
+    for (auto& [type, visitor] : m_visitors) {
+      if (!visitor.propeller) { continue; }
+      apply(visitor.shape->model, *visitor.propeller, std::fmod(m_time * 5, 1));
+      visitor.shape->pose = pose(visitor.shape->model, nullptr, 0);
+    }
+    m_scene.movers.clear();
+    for (auto const& plane : m_traffic.planes()) {
+      m_scene.movers.push_back({m_visitors.at(plane.type).shape.get(), plane.position, plane.attitude()});
+    }
+  }
+
+  /// Look at the next aircraft, starting with the closest one
+  void next_other()
+  {
+    auto const& planes = m_traffic.planes();
+    if (planes.empty()) { return; }
+    if (m_view != View::other) {
+      auto const distance = [&](auto const& plane) { return length(plane.position - m_aircraft.position()); };
+      m_other = static_cast<std::size_t>(std::min_element(planes.begin(), planes.end(),
+        [&](auto const& a, auto const& b) { return distance(a) < distance(b); }) - planes.begin());
+      m_view = View::other;
+    } else {
+      m_other = (m_other + 1) % planes.size();
+    }
+  }
+
   /// A position next to the path of the aircraft
   void place_tower()
   {
@@ -200,6 +255,7 @@ private:
           case SDLK_F1: m_view = View::cockpit; break;
           case SDLK_F2: m_view = View::chase; break;
           case SDLK_F3: m_view = View::tower; place_tower(); break;
+          case SDLK_F4: next_other(); break;
           case SDLK_U: case SDLK_G: toggle_gear(); break;
           case SDLK_B: m_controls.airbrake = !m_controls.airbrake; break;
           case SDLK_P: m_paused = !m_paused; break;
@@ -233,6 +289,7 @@ private:
           case SDL_GAMEPAD_BUTTON_EAST: m_controls.airbrake = !m_controls.airbrake; break;
           case SDL_GAMEPAD_BUTTON_START: m_paused = !m_paused; break;
           case SDL_GAMEPAD_BUTTON_BACK:
+            if (m_view == View::tower) { next_other(); break; }
             m_view = m_view == View::cockpit ? View::chase : m_view == View::chase ? View::tower : View::cockpit;
             place_tower();
             break;
@@ -283,6 +340,7 @@ private:
   {
     m_time += seconds;
     m_renderer.set_time(m_time);
+    move_traffic(seconds);
     m_pending += seconds;
     for (; m_pending >= STEP; m_pending -= STEP) {
       m_aircraft.step(STEP, m_controls, m_scene.ground(m_aircraft.position().x, m_aircraft.position().z));
@@ -347,6 +405,14 @@ private:
       Vector const right = normalize(cross({0, 1, 0}, forward));
       return {m_tower, right, cross(forward, right), forward};
     }
+    if (m_view == View::other) {
+      auto const& plane = m_traffic.planes().at(m_other);
+      Attitude attitude = Attitude::from_angles(plane.heading + 0.6, -0.15);
+      attitude.rotate(0, 0, m_look[0]);
+      attitude.rotate(m_look[1], 0, 0);
+      double const away = m_visitors.at(plane.type).shape->radius * 2.8;
+      return {plane.position - attitude.forward * away, attitude.right, attitude.up, attitude.forward};
+    }
     Attitude attitude = m_view == View::cockpit ? m_aircraft.attitude() : m_camera;
     attitude.rotate(0, 0, m_look[0]);
     // Not straight ahead, or most of the cockpit would be out of view
@@ -367,9 +433,14 @@ private:
   void draw(int width, int height)
   {
     Camera const view = camera();
-    if (m_view == View::cockpit) { m_cockpit.draw_screens(m_aircraft, m_controls); }
+    if (m_view == View::cockpit) { m_cockpit.draw_screens(m_aircraft, m_controls, m_traffic); }
     m_scene.draw(view, width, height);
+    m_scene.draw_near(view, width, height);
 
+    if (m_view == View::other) {
+      draw_other_hud(width, height);
+      return;
+    }
     if (m_view != View::cockpit) {
       animate(m_aircraft.gear());
       Attitude const& a = m_aircraft.attitude();
@@ -409,6 +480,41 @@ private:
     return m_aircraft.crashed() || (!m_aircraft.on_ground() && m_aircraft.gear() < 1 && -m_aircraft.velocity().y * 5 > height);
   }
 
+  void draw_other_hud(int width, int height)
+  {
+    auto const& plane = m_traffic.planes().at(m_other);
+    float const w = static_cast<float>(width), h = static_cast<float>(height), size = std::max(h / 45, 10.0f);
+    Lines lines;
+    lines.text({w / 2, h * 0.06f}, plane.callsign, size, 0.5f);
+    std::string name = plane.type->name;
+    std::replace(name.begin(), name.end(), '_', ' ');
+    lines.text({w / 2, h * 0.06f + size * 1.8f}, std::format("{} - {}", name, plane.enemy ? "HOSTILE" : "FRIENDLY"), size * 0.8f, 0.5f);
+    lines.text({w / 2, h * 0.9f}, std::format("{:.0f} KTS  {:.0f} FT  {:.0f} NM AWAY", plane.speed / KNOT, plane.position.y / FOOT,
+      length(plane.position - m_aircraft.position()) / 1852), size * 0.8f, 0.5f);
+    m_renderer.draw_lines(lines.points(), GREEN, width, height);
+  }
+
+  /// Box around friends, diamond around enemies
+  void draw_markers(Lines& lines, std::function<std::optional<Lines::Point>(Vector const&)> const& project,
+                    std::function<bool(Lines::Point const&)> const& visible, float size)
+  {
+    for (auto const& plane : m_traffic.planes()) {
+      Vector const offset = plane.position - m_aircraft.position();
+      double const distance = length(offset);
+      if (distance > 30000 || distance < 50) { continue; }
+      auto const point = project(offset);
+      if (!point || !visible(*point)) { continue; }
+      auto const [x, y] = *point;
+      float const r = size * 0.7f, d = plane.enemy ? 0 : r;
+      std::array<Lines::Point, 4> const corners{{{x - d, y - r}, {x + r, y - d}, {x + d, y + r}, {x - r, y + d}}};
+      for (std::size_t i = 0; i < 4; ++i) { lines.line(corners[i], corners[(i + 1) % 4]); }
+      // The names of a flight would overlap
+      if (plane.leader) { continue; }
+      std::string const name = plane.enemy ? plane.type->name : plane.callsign;
+      lines.text({x, y + r * 1.5f}, std::format("{} {:.1f}", name, distance / 1852), size * 0.6f, 0.5f);
+    }
+  }
+
   void draw_hud(Camera const& view, int width, int height)
   {
     Lines lines;
@@ -418,7 +524,7 @@ private:
     float const focus = h / 2 / std::tan(Camera::FOV / 2);
     auto const project = [&](Vector const& direction) -> std::optional<Lines::Point> {
       double const depth = dot(direction, view.forward);
-      if (depth < 0.2) { return std::nullopt; }
+      if (depth < 0.2 * length(direction)) { return std::nullopt; }
       return Lines::Point{w / 2 + focus * static_cast<float>(dot(direction, view.right) / depth),
                           h / 2 - focus * static_cast<float>(dot(direction, view.up) / depth)};
     };
@@ -450,6 +556,7 @@ private:
           if (auto const label = at(side * (outer + 0.025), -0.4)) { lines.text(*label, std::to_string(std::abs(angle)), size * 0.7f, 0.5f); }
         }
       }
+      draw_markers(lines, project, visible, size);
       if (auto const nose = project(a.forward)) {
         auto const [x, y] = *nose;
         lines.line({x - size * 0.6f, y}, {x - size * 0.2f, y});
@@ -508,6 +615,15 @@ private:
   std::map<std::string, Animation> m_animations; ///< by name without extension
   SDL_Gamepad* m_gamepad = nullptr;
 
+  struct Visitor
+  {
+    std::unique_ptr<Shape> shape;
+    std::optional<Animation> propeller;
+  };
+  Traffic m_traffic;
+  std::map<AircraftType const*, Visitor> m_visitors;
+  std::size_t m_other = 0; ///< the one to look at
+
   World::Runway const* m_runway = nullptr;
   std::optional<double> m_altitude; ///< to start at
   Aircraft m_aircraft;
@@ -535,7 +651,7 @@ void usage()
     "  --airfield NAME      Start here, part of a name is enough (default: Keflavik)\n"
     "  --list               List all airfields and exit\n"
     "  --altitude METERS    Start in the air above the airfield\n"
-    "  --view NAME          cockpit, chase or tower (default: chase)\n"
+    "  --view NAME          cockpit, chase, tower or other (default: chase)\n"
     "  --time HH[:MM]       Time of the day (default: 12:00)\n"
     "  --weather NAME       clear or cloudy (default: clear)\n"
     "  --size WxH           Window size (default: 1280x800)\n"
@@ -550,6 +666,7 @@ void usage()
     "Air and wheel brakes   B                B\n"
     "Look around            Left drag        Right stick\n"
     "View                   F1, F2, F3       Back\n"
+    "Look at others         F4               Back\n"
     "Pause                  P                Start\n"
     "Restart                R                A after a crash\n"
     "\n"
@@ -582,6 +699,7 @@ int run(std::vector<std::string> const& args)
       if (view == "cockpit") { options.view = View::cockpit; }
       else if (view == "chase") { options.view = View::chase; }
       else if (view == "tower") { options.view = View::tower; }
+      else if (view == "other") { options.other = true; }
       else { throw std::runtime_error("invalid view " + view); }
     }
     else if (arg == "--time") {
@@ -611,6 +729,7 @@ int run(std::vector<std::string> const& args)
     return 0;
   }
   Game game(archive, options);
+  if (options.other) { game.look_at_others(); }
   if (options.screenshot.empty()) { game.run(); }
   else { game.screenshot(options.screenshot, options.width, options.height, options.seconds); }
   return 0;

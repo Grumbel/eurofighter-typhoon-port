@@ -10,6 +10,7 @@
 
 #include "flight.hpp"
 #include "scene.hpp"
+#include "traffic.hpp"
 
 namespace typhoon {
 
@@ -24,7 +25,7 @@ public:
   Cockpit(Scene& scene, Renderer& renderer);
 
   /// Draw the contents of the screens. Call it before anything else is drawn.
-  void draw_screens(Aircraft const& aircraft, Controls const& controls);
+  void draw_screens(Aircraft const& aircraft, Controls const& controls, Traffic const& traffic);
 
   /// Draw the cockpit around the camera, after Renderer::begin_foreground()
   void draw(Aircraft const& aircraft, Controls const& controls, bool warning);

@@ -233,6 +233,26 @@ origin:
 - `dmf\d1_1-8.dmf` and `dmf\d2_9-16.dmf` contain nine models each, `d1` to `d9`
   and `d010` to `d018`. These are the stages of the round engine gauges.
 
+### Missions
+
+There are no mission files, the game makes up its missions while playing. These
+tables in `campaign\` are used by `typhoonfly`:
+
+- `wptasks.txt` has routes for tasks. `WP_TASK` name, then for each `SUB_ROUTE` a
+  list of `POINT` index, x, z, height, index of the next point, command. Positions
+  are in meters relative to the target. Each `WINGMAN` line is an aircraft that
+  flies this route.
+- `pref.txt` lists the aircraft for each `ROLE` in order of preference.
+- `callsign.txt` has the callsigns of each aircraft for the USA and Europe, Russia,
+  China and Arabia, `NONE` if that side does not have it.
+
+Others are `baseman.txt` (how often airfields start missions), `sector.txt` (areas
+of the front) and `stratval.txt` (value of targets). The highest point of the
+terrain is at 3315 m.
+
+In the animations of all aircraft except the Typhoon the landing gear is down at
+the start and retracted at the end.
+
 ### Weather and time of day
 
 `scripts\800\` has a set of files for `clear` and `cloudy`:

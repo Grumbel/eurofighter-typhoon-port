@@ -18,7 +18,7 @@ find_package(OpenGL REQUIRED)
 find_package(SDL3 REQUIRED)
 
 add_library(typhoon STATIC
-  src/archive.cpp src/flight.cpp src/image.cpp src/model.cpp src/names.cpp src/shape.cpp
+  src/archive.cpp src/flight.cpp src/image.cpp src/model.cpp src/names.cpp src/shape.cpp src/traffic.cpp
   src/world.cpp)
 target_include_directories(typhoon PUBLIC src)
 target_link_libraries(typhoon PRIVATE OpenMP::OpenMP_CXX)
@@ -47,6 +47,9 @@ if(BUILD_TESTING)
   add_executable(test_flight tests/test_flight.cpp)
   target_link_libraries(test_flight PRIVATE typhoon)
   add_test(NAME flight COMMAND test_flight)
+  add_executable(test_traffic tests/test_traffic.cpp)
+  target_link_libraries(test_traffic PRIVATE typhoon)
+  add_test(NAME traffic COMMAND test_traffic)
 endif()
 
 install(TARGETS typhoondat typhoonview typhoonworld typhoonfly)

@@ -53,27 +53,33 @@ void Scene::set_weather(std::string const& name)
   m_weather = static_cast<std::size_t>(it - m_world.weathers.begin());
 }
 
+std::unique_ptr<Shape> Scene::make_shape(Model model)
+{
+  auto shape = std::make_unique<Shape>();
+  shape->model = std::move(model);
+  shape->pose = typhoon::pose(shape->model, nullptr, 0);
+  shape->renderable = std::make_unique<Renderable>(m_loader, m_textures, shape->model);
+  for (std::size_t i = 0; i < shape->model.nodes.size(); ++i) {
+    for (auto const& level : shape->model.nodes[i].levels) {
+      if (!level.mesh) { continue; }
+      for (auto const& buffer : level.mesh->buffers) {
+        for (auto const& vertex : buffer.vertices) {
+          Vec3 const p = shape->pose[i].apply(vertex.position);
+          shape->radius = std::max(shape->radius, std::hypot(p.x, p.y, p.z));
+        }
+      }
+    }
+  }
+  return shape;
+}
+
 Shape const* Scene::load(std::string const& path, float scale)
 {
   auto const [it, is_new] = m_shapes.try_emplace(std::format("{} {}", path, scale));
   if (is_new) {
-    auto shape = std::make_unique<Shape>();
-    shape->model = m_loader.load(path);
-    shape->model.scale = scale;
-    shape->pose = typhoon::pose(shape->model, nullptr, 0);
-    shape->renderable = std::make_unique<Renderable>(m_loader, m_textures, shape->model);
-    for (std::size_t i = 0; i < shape->model.nodes.size(); ++i) {
-      for (auto const& level : shape->model.nodes[i].levels) {
-        if (!level.mesh) { continue; }
-        for (auto const& buffer : level.mesh->buffers) {
-          for (auto const& vertex : buffer.vertices) {
-            Vec3 const p = shape->pose[i].apply(vertex.position);
-            shape->radius = std::max(shape->radius, std::hypot(p.x, p.y, p.z));
-          }
-        }
-      }
-    }
-    it->second = std::move(shape);
+    Model model = m_loader.load(path);
+    model.scale = scale;
+    it->second = make_shape(std::move(model));
   }
   return it->second.get();
 }
@@ -159,7 +165,7 @@ bool Scene::on_ground_model(double x, double z) const
 
 /// Add the shape unless it is too far away or behind the camera
 void Scene::add(std::vector<Instance>& instances, Camera const& camera, Shape const* shape, Vector const& position,
-                float heading, bool on_ground, bool cloud, float scale) const
+                Attitude const& attitude, bool on_ground, bool cloud, float scale) const
 {
   Vector const offset = position - camera.position;
   double const distance = length(offset);
@@ -170,9 +176,8 @@ void Scene::add(std::vector<Instance>& instances, Camera const& camera, Shape co
   if (radius * 1500 < distance) { return; }
 
   // Relative to the camera, floats are not precise enough for the whole world
-  float const c = std::cos(heading) * scale, s = std::sin(heading) * scale;
-  Matrix const place{c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0,
-                     static_cast<float>(offset.x), static_cast<float>(offset.y), static_cast<float>(offset.z), 1};
+  Matrix place = to_matrix(attitude, offset);
+  for (std::size_t i = 0; i < 12; ++i) { place[i] *= scale; }
   Instance instance{shape, {}, distance, on_ground, cloud};
   for (auto const& transform : shape->pose) { instance.nodes.push_back(to_matrix(transform) * place); }
   instances.push_back(std::move(instance));
@@ -188,27 +193,30 @@ void Scene::draw(Camera const& camera, int width, int height)
   for (int r = row - reach; r <= row + reach; ++r) {
     for (int c = column - reach; c <= column + reach; ++c) {
       if (Shape const* shape = tile(c, r)) {
-        add(instances, camera, shape, {(c + 0.5) * m_world.tile_width, 0, (r + 0.5) * m_world.tile_depth}, 0, false);
+        add(instances, camera, shape, {(c + 0.5) * m_world.tile_width, 0, (r + 0.5) * m_world.tile_depth}, {}, false);
       }
       if (Shape const* shape = infill(c, r)) {
-        add(instances, camera, shape, {(c + 0.5) * m_world.tile_width, 0, (r + 0.5) * m_world.tile_depth}, 0, false);
+        add(instances, camera, shape, {(c + 0.5) * m_world.tile_width, 0, (r + 0.5) * m_world.tile_depth}, {}, false);
       }
       if (show_clouds && m_archive.find(current.cover)) {
         add(instances, camera, load(current.cover, 1),
-            {(c + 0.5) * m_world.tile_width, current.cover_height, (r + 0.5) * m_world.tile_depth}, 0, false, true);
+            {(c + 0.5) * m_world.tile_width, current.cover_height, (r + 0.5) * m_world.tile_depth}, {}, false, true);
       }
     }
   }
   if (show_objects) {
     for (std::size_t i = 0; i < m_objects.size(); ++i) {
       auto const& object = m_world.objects[i];
-      if (m_objects[i]) { add(instances, camera, m_objects[i], {object.x, object.y, object.z}, object.heading, object.ground); }
+      if (m_objects[i]) { add(instances, camera, m_objects[i], {object.x, object.y, object.z}, Attitude::from_angles(object.heading, 0), object.ground); }
     }
   }
   if (show_clouds) {
     for (auto const& cloud : current.clouds) {
-      add(instances, camera, load(cloud.mesh, 1), {cloud.x, cloud.y, cloud.z}, 0, false, true, cloud.scale);
+      add(instances, camera, load(cloud.mesh, 1), {cloud.x, cloud.y, cloud.z}, {}, false, true, cloud.scale);
     }
+  }
+  for (auto const& mover : movers) {
+    if (length(mover.position - camera.position) >= NEAR) { add(instances, camera, mover.shape, mover.position, mover.attitude, false); }
   }
   std::sort(instances.begin(), instances.end(), [](auto const& a, auto const& b) { return a.distance < b.distance; });
 
@@ -238,6 +246,19 @@ void Scene::draw(Camera const& camera, int width, int height)
   for (auto const& instance : instances) { draw(instance, false); }
   // From back to front
   for (auto it = instances.rbegin(); it != instances.rend(); ++it) { draw(*it, true); }
+}
+
+void Scene::draw_near(Camera const& camera, int width, int height)
+{
+  std::vector<Instance> instances;
+  for (auto const& mover : movers) {
+    if (length(mover.position - camera.position) < NEAR) { add(instances, camera, mover.shape, mover.position, mover.attitude, false); }
+  }
+  if (instances.empty()) { return; }
+  m_renderer.begin_foreground(camera.view_projection(width, height, 1, static_cast<float>(NEAR) * 1.2f));
+  for (bool const blended : {false, true}) {
+    for (auto const& instance : instances) { draw(instance, blended); }
+  }
 }
 
 void Scene::draw(Instance const& instance, bool blended)

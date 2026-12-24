@@ -42,6 +42,7 @@ with CMake, a C++23 compiler, SDL3 and OpenGL.
 3. Asset extractor, model and terrain viewer: done, see above
 4. Native C++ port with SDL3 and OpenGL or Vulkan: started with `typhoonfly`, in
    which one can fly, take off and land, from the original cockpit or from
-   outside, but there is nobody else yet. The flight
-   model is a new one based on published figures, not that of the original.
+   outside, among patrols and transports that follow their routes. There are no
+   weapons yet. The flight model is a new one based on published figures, not
+   that of the original.
 5. Gamepads, VR through OpenXR and other enhancements

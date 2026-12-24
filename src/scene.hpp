@@ -53,6 +53,22 @@ public:
   Surface ground(double x, double z);
   void draw(Camera const& camera, int width, int height);
 
+  /// Something that moves, updated from outside
+  struct Mover
+  {
+    Shape const* shape;
+    Vector position;
+    Attitude attitude;
+  };
+  std::vector<Mover> movers;
+
+  /// Movers that are closer than this are left out by draw(), because it cannot
+  /// show things right in front of the camera. Call draw_near() after it.
+  static constexpr double NEAR = 1000;
+  void draw_near(Camera const& camera, int width, int height);
+
+  std::unique_ptr<Shape> make_shape(Model model);
+
   /// The scale is from the units of translations to meters
   Shape const* load(std::string const& path, float scale);
   ModelLoader const& loader() const { return m_loader; }
@@ -76,7 +92,7 @@ private:
   Shape const* infill(int column, int row);
   bool on_ground_model(double x, double z) const;
   void add(std::vector<Instance>& instances, Camera const& camera, Shape const* shape, Vector const& position,
-           float heading, bool on_ground, bool cloud = false, float scale = 1) const;
+           Attitude const& attitude, bool on_ground, bool cloud = false, float scale = 1) const;
   void draw(Instance const& instance, bool blended);
 
   Archive const& m_archive;

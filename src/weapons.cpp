@@ -70,7 +70,8 @@ std::vector<Weapons::Hit> Weapons::step(double seconds, std::vector<Target> cons
     std::optional<double> first;
     Target const* hit = nullptr;
     for (auto const& target : targets) {
-      auto const t = meet(position - target.position, (velocity - target.velocity) * seconds, target.radius + extra);
+      auto t = meet(position - target.position, (velocity - target.velocity) * seconds, target.radius + extra);
+      if (t && target.surface) { t = target.surface(position, position + (velocity - target.velocity) * seconds); }
       if (t && (!first || *t < *first)) { first = t; hit = &target; }
     }
     if (hit) {

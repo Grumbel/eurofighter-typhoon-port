@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <numbers>
 #include <sstream>
 #include <stdexcept>
 
@@ -127,7 +128,9 @@ void test_missiles()
 void test_monster()
 {
   auto const land = [](double, double) { return Surface{20, {0, 1, 0}, false}; };
-  Monster monster(make_model(), {0, 20, 0}, 0);
+  Monster monster(make_model());
+  monster.place({0, 20, 0}, 0);
+  CHECK(std::abs(monster.size() - 70.0 / 97) < 1e-6);
   auto const run = [&](double seconds, std::optional<Vector> const& prey) {
     double burned = 0;
     for (double t = 0; t < seconds; t += STEP) {
@@ -144,7 +147,7 @@ void test_monster()
   // Turns around and burns something that does not move
   Vector const prey = monster.position() - monster.attitude().forward * 1500 + Vector{0, 300, 0};
   double const burned = run(40, prey);
-  CHECK(burned > 3);
+  CHECK(burned > 2.5);
   CHECK(dot(monster.attitude().forward, normalize(prey - monster.position())) > 0.9);
 
   // Something fast gets away
@@ -156,13 +159,64 @@ void test_monster()
   }
   CHECK(hit < 1);
 
-  CHECK(monster.targets(5).size() > 2 && monster.targets(5)[0].id == 5);
+  CHECK(monster.target(5) && monster.target(5)->id == 5);
   monster.hit(Monster::HEALTH - 1);
   CHECK(!monster.dead());
   monster.hit(5);
   run(10, prey);
-  CHECK(monster.dead() && monster.health() == 0 && monster.targets(5).empty() && !monster.burns(monster.mouth()));
+  CHECK(monster.dead() && monster.health() == 0 && !monster.target(5) && !monster.burns(monster.mouth()));
   CHECK(monster.attitude().up.y < 0.3);
+}
+
+/// A wall, 100 m tall and 60 m wide
+void test_surface()
+{
+  std::istringstream in("o wall\nv -30 0 0\nv 30 0 0\nv 30 100 0\nv -30 100 0\nf 1 2 3 4\n");
+  Monster monster(parse_obj(in));
+  monster.place({1000, 0, 2000}, 0);
+  auto const t = monster.strike({1010, 50, 1900}, {1010, 50, 2100});
+  CHECK(t && std::abs(*t - 0.5) < 1e-3);
+  CHECK(!monster.strike({1010, 50, 1900}, {1010, 50, 1990}));
+  CHECK(!monster.strike({1035, 50, 1900}, {1035, 50, 2100}));
+  CHECK(!monster.strike({1010, 110, 1900}, {1010, 110, 2100}));
+  // The closest corner counts
+  CHECK(std::abs(monster.distance({1030, 100, 2040}) - 40) < 1e-3);
+
+  // A bullet that misses its outline goes on, the other one does not
+  for (double const x : {1035, 1010}) {
+    Weapons weapons;
+    weapons.fire_cannon({x, 50, 1900}, {0, 0, 1}, {});
+    auto const hits = weapons.step(0.15, {*monster.target(5)}, flat);
+    CHECK(hits.size() == (x == 1010 ? 1u : 0u));
+    if (!hits.empty()) { CHECK(hits[0].target == 5u && std::abs(hits[0].position.z - 2000) < 1); }
+  }
+}
+
+/// How long it burns someone who flies at a large one and turns away as soon as
+/// it glows, with a load in g
+double attack(double load, double angle)
+{
+  std::istringstream in("o wall\nv -300 0 0\nv 300 0 0\nv 300 970 0\nv -300 970 0\nf 1 2 3 4\n");
+  Monster monster(parse_obj(in));
+  monster.place({}, 0);
+  auto const land = [](double, double) { return Surface{}; };
+  double heading = angle + std::numbers::pi, burned = 0;
+  Vector position{std::sin(angle) * 9000, 700, std::cos(angle) * 9000};
+  for (double t = 0; t < 60 && length(position) > 800; t += STEP) {
+    if (monster.breath() == Monster::Breath::charging || monster.breath() == Monster::Breath::firing) { heading += load * 9.81 / 230 * STEP; }
+    position = position + Vector{std::sin(heading), 0, std::cos(heading)} * (230 * STEP);
+    monster.step(STEP, position, land);
+    if (monster.burns(position)) { burned += STEP; }
+  }
+  return burned;
+}
+
+void test_dodging()
+{
+  for (double const angle : {-0.5, 0.0, 0.5}) {
+    CHECK(attack(0, angle) > 1);
+    CHECK(attack(2, angle) == 0);
+  }
 }
 
 void test_shooting_down()
@@ -195,6 +249,8 @@ int main()
   test_cannon();
   test_missiles();
   test_monster();
+  test_surface();
+  test_dodging();
   test_shooting_down();
   if (failures == 0) { std::cout << "all tests passed\n"; }
   return failures == 0 ? 0 : 1;

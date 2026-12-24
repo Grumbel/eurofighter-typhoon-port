@@ -10,6 +10,7 @@
       # The game is a 32-bit x86 binary, so only x86_64-linux makes sense here.
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
+      vrLibraries = [ pkgs.libuuid pkgs.libglvnd pkgs.vulkan-loader ];
     in
     {
       packages.${system} = rec {
@@ -32,8 +33,13 @@
             fileset = pkgs.lib.fileset.unions [ ./CMakeLists.txt ./src ./tests ./data ];
           };
           nativeBuildInputs = [ pkgs.cmake pkgs.pkg-config ];
-          buildInputs = [ pkgs.sdl3 pkgs.libGL ];
+          buildInputs = [ pkgs.sdl3 pkgs.libGL pkgs.openxr-loader ];
           doCheck = true;
+          # The OpenXR runtime of SteamVR loads these by name and does not know
+          # about the store, see src/headset.cpp
+          postFixup = ''
+            patchelf --add-rpath ${pkgs.lib.makeLibraryPath vrLibraries} $out/bin/typhoonfly
+          '';
         };
 
         reset-gamma = pkgs.runCommandCC "reset-gamma" {
@@ -75,6 +81,10 @@
 
       devShells.${system}.default = pkgs.mkShell {
         inputsFrom = [ self.packages.${system}.typhoon-tools ];
+        # For typhoonfly --vr with SteamVR, see postFixup above
+        shellHook = ''
+          export LD_LIBRARY_PATH=${pkgs.lib.makeLibraryPath vrLibraries}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+        '';
       };
 
       checks.${system} = {

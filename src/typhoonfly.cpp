@@ -18,11 +18,13 @@
 #include "cockpit.hpp"
 #include "effects.hpp"
 #include "flight.hpp"
+#include "headset.hpp"
 #include "lines.hpp"
 #include "monster.hpp"
 #include "obj.hpp"
 #include "scene.hpp"
 #include "traffic.hpp"
+#include "vr_math.hpp"
 #include "weapons.hpp"
 
 using namespace typhoon;
@@ -49,7 +51,9 @@ struct Options
   std::optional<double> altitude; ///< start in the air
   double hour = 12;
   double seconds = 0; ///< to simulate before a screenshot
-  View view = View::chase;
+  std::optional<View> view;
+  bool vr = false;
+  std::optional<Headset::Pose> simulated_head; ///< without a real headset
   bool other = false; ///< look at the closest other aircraft
   int width = 1280, height = 800;
 };
@@ -102,7 +106,7 @@ public:
     m_flame_renderable(m_scene.loader(), m_scene.textures(), m_flame),
     m_cockpit(m_scene, m_renderer),
     m_altitude(options.altitude),
-    m_view(options.view == View::monster ? View::chase : options.view)
+    m_view(!options.view ? (options.vr ? View::cockpit : View::chase) : *options.view == View::monster ? View::chase : *options.view)
   {
     for (auto& animation : m_scene.loader().animations(m_model)) {
       std::string const name = animation.name.substr(0, animation.name.rfind('.'));
@@ -136,6 +140,11 @@ public:
     m_aircraft = Aircraft(wheel_height());
     restart();
 
+    if (options.vr) {
+      m_headset = std::make_unique<Headset>(options.simulated_head);
+      std::cerr << "headset: " << m_headset->description() << "\n";
+    }
+
     if (!options.screenshot.empty()) { return; }
     // The game can be played without one
     if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) { std::cerr << "no gamepads: " << SDL_GetError() << "\n"; }
@@ -165,6 +174,7 @@ public:
       SDL_GetWindowSizeInPixels(m_renderer.window(), &width, &height);
       draw(width, height);
       SDL_GL_SwapWindow(m_renderer.window());
+      if (m_headset && m_headset->exit_requested()) { m_quit = true; }
     }
   }
 
@@ -193,6 +203,7 @@ private:
     m_traffic = Traffic(m_campaign, m_scene.world(), runway.x, runway.z);
     m_damage = 0;
     m_exploded = false;
+    m_fate = "ROASTED";
     m_message_time = 0;
     m_target = std::nullopt;
     if (m_monster_shape) {
@@ -210,20 +221,25 @@ private:
     m_camera = m_aircraft.attitude();
     m_pending = 0;
     m_look = {};
+    m_last = m_aircraft.position();
+    m_level = m_aircraft.attitude().heading();
     place_tower();
   }
 
   /// Somewhere on land in front of the runway
   void place_monster(Vector const& start)
   {
+    m_monster.emplace(m_monster_shape->model);
+    // Large ones need more room
+    double const away = 5500 + 450 * m_monster->size(), wide = m_monster->territory();
     std::optional<Vector> place;
-    for (double const distance : {6000.0, 5000.0, 7000.0, 8000.0}) {
+    for (double const factor : {1.0, 0.85, 1.15, 1.3}) {
       for (double const angle : {0.15, -0.15, 0.4, -0.4, 0.7, -0.7, 1.1, -1.1, 1.6, -1.6, 2.2, -2.2, 3.0}) {
         double const direction = m_runway->heading + angle;
-        Vector const position = start + Vector{std::sin(direction), 0, std::cos(direction)} * distance;
+        Vector const position = start + Vector{std::sin(direction), 0, std::cos(direction)} * (away * factor);
         bool dry = true;
-        for (auto const& [x, z] : {std::pair{0, 0}, {700, 0}, {700, 700}, {0, 700}}) {
-          Surface const surface = m_scene.ground(position.x + x, position.z + z);
+        for (auto const& [x, z] : {std::pair{0, 0}, {1, 0}, {1, 1}, {0, 1}}) {
+          Surface const surface = m_scene.ground(position.x + x * wide, position.z + z * wide);
           dry = dry && !surface.water && surface.normal.y > 0.9;
         }
         if (!place || dry) { place = position; }
@@ -233,7 +249,7 @@ private:
       if (!surface.water) { break; }
     }
     place->y = m_scene.ground(place->x, place->z).height;
-    m_monster.emplace(m_monster_shape->model, *place, std::atan2(start.x - place->x, start.z - place->z));
+    m_monster->place(*place, std::atan2(start.x - place->x, start.z - place->z));
   }
 
   bool gone(std::size_t plane) const { return m_traffic.planes()[plane].state == Traffic::Plane::State::gone; }
@@ -249,8 +265,7 @@ private:
       result.push_back({i, planes[i].position, planes[i].velocity(), m_visitors.at(planes[i].type).shape->radius * 0.6});
     }
     if (m_monster) {
-      auto const parts = m_monster->targets(planes.size());
-      result.insert(result.end(), parts.begin(), parts.end());
+      if (auto const target = m_monster->target(planes.size())) { result.push_back(*target); }
     }
     return result;
   }
@@ -303,17 +318,26 @@ private:
       std::optional<Vector> prey;
       if (!m_aircraft.crashed() && !m_aircraft.on_ground()) { prey = m_aircraft.position(); }
       m_monster->step(seconds, prey, ground);
-      if (prey && m_monster->burns(*prey)) { m_damage += 35 * seconds; }
+      if (prey && m_monster->burns(*prey)) { m_damage += 25 * seconds; }
       if (m_monster->breath() == Monster::Breath::firing) {
-        m_effects.smoke(m_monster->mouth() + m_monster->aim() * m_monster->breath_length(), 25, 0.5f, 1.5);
+        m_effects.smoke(m_monster->mouth() + m_monster->aim() * m_monster->breath_length(), 25 * m_monster->pace(), 0.5f, 1.5);
       }
+      Vector const now = m_aircraft.position();
+      if (!m_aircraft.crashed() && !m_aircraft.on_ground() && m_monster->strike(m_last, now)) {
+        m_aircraft.crash();
+        m_damage = 100;
+        m_fate = "SQUASHED";
+      }
+      m_last = now;
     }
 
     Attitude const& a = m_aircraft.attitude();
     if (m_trigger && !m_aircraft.crashed()) { m_weapons.fire_cannon(m_aircraft.position() + a.forward * 6 + a.right, a.forward, m_aircraft.velocity()); }
     for (auto const& hit : m_weapons.step(seconds, targets(), [&](double x, double z) { return m_scene.ground(x, z).height; })) {
-      if (hit.damage > 10) { m_effects.explosion(hit.position, 18); }
-      else { m_effects.sparks(hit.position); }
+      bool const monster = m_monster && hit.target == m_traffic.planes().size();
+      double const size = monster ? m_monster->pace() : 1; // or nobody would see it
+      if (hit.damage > 10) { m_effects.explosion(hit.position, 18 * size); }
+      else { m_effects.sparks(hit.position, static_cast<float>(size)); }
       if (!hit.target) { continue; }
       if (*hit.target < m_traffic.planes().size()) {
         if (m_traffic.hit(*hit.target, hit.damage)) {
@@ -327,7 +351,7 @@ private:
         m_monster->hit(hit.damage);
         if (alive && m_monster->dead()) {
           show("KAIJU DEAD");
-          for (int i = 0; i < 4; ++i) { m_effects.explosion(m_monster->center() + Vector{0, -30.0 + 20 * i, 0}, 35); }
+          for (int i = 0; i < 4; ++i) { m_effects.explosion(m_monster->center() + Vector{0, (-30.0 + 20 * i) * m_monster->size(), 0}, 35 * m_monster->pace() * 1.5); }
         }
       }
     }
@@ -399,15 +423,16 @@ private:
       Vector const mouth = m_monster->mouth() - view.position;
       float const glow = f(m_monster->glow());
       float const flicker = 1 + 0.15f * f(std::sin(m_time * 60));
-      glows.push_back({convert(mouth), convert(mouth), 14 * glow * flicker, {0.4f, 0.7f, 1, glow}, true});
+      glows.push_back({convert(mouth), convert(mouth), 14 * f(m_monster->size()) * glow * flicker, {0.2f, 0.5f, 1, 0.7f * glow}, false});
+      glows.push_back({convert(mouth), convert(mouth), 8 * f(m_monster->size()) * glow * flicker, {0.6f, 0.8f, 1, glow}, true});
       if (m_monster->breath() == Monster::Breath::firing) {
         // In pieces, so that they can be sorted
         double const length = m_monster->breath_length();
         constexpr int PIECES = 24;
         for (int i = 0; i < PIECES; ++i) {
           Vec3 const from = convert(mouth + m_monster->aim() * (length * i / PIECES)), to = convert(mouth + m_monster->aim() * (length * (i + 1) / PIECES));
-          float const width_here = 3 + 9 * std::min(f(i) / 6, 1.0f);
-          glows.push_back({from, to, width_here * flicker, {0.15f, 0.45f, 1, 0.7f}, true});
+          float const width_here = 2 * f(m_monster->breath_radius()) * (0.4f + 0.6f * std::min(f(i) / 6, 1.0f));
+          glows.push_back({from, to, width_here * flicker, {0.1f, 0.4f, 1, 0.85f}, false}); // light alone is invisible in front of a bright sky
           glows.push_back({from, to, width_here * 0.4f * flicker, {0.8f, 0.95f, 1, 1}, true});
         }
       }
@@ -503,6 +528,7 @@ private:
           case SDLK_Z: next_target(-1); break;
           case SDLK_U: case SDLK_G: toggle_gear(); break;
           case SDLK_B: m_controls.airbrake = !m_controls.airbrake; break;
+          case SDLK_C: if (m_headset) { m_headset->recenter(); } break;
           case SDLK_P: m_paused = !m_paused; break;
           case SDLK_R: restart(); break;
           case SDLK_T: m_scene.hour = std::fmod(m_scene.hour + (event.key.mod & SDL_KMOD_SHIFT ? 23.5 : 0.5), 24); break;
@@ -540,6 +566,7 @@ private:
             break;
           case SDL_GAMEPAD_BUTTON_SOUTH: if (m_aircraft.crashed()) { restart(); } else { launch(); } break;
           case SDL_GAMEPAD_BUTTON_RIGHT_STICK: next_target(1); break;
+          case SDL_GAMEPAD_BUTTON_LEFT_STICK: if (m_headset) { m_headset->recenter(); } break;
           default: break;
         }
         break;
@@ -602,6 +629,11 @@ private:
     m_camera.up = m_camera.up + (target.up - m_camera.up) * follow;
     m_camera.up = normalize(m_camera.up - m_camera.forward * dot(m_camera.up, m_camera.forward));
     m_camera.right = cross(m_camera.up, m_camera.forward);
+
+    // Same without pitch and bank for headsets. When flying straight up or down
+    // the heading means little.
+    double const flat = std::hypot(m_camera.forward.x, m_camera.forward.z);
+    m_level += std::remainder(m_camera.heading() - m_level, 2 * SDL_PI_D) * (1 - std::exp(-seconds * 4 * flat));
 
     if (m_view == View::tower && length(m_aircraft.position() - m_tower) > 1200) { place_tower(); }
   }
@@ -689,32 +721,142 @@ private:
 
   void draw(int width, int height)
   {
-    Camera const view = camera();
     if (m_view == View::cockpit) { m_cockpit.draw_screens(m_aircraft, m_controls, m_traffic, m_monster ? std::optional(m_monster->position()) : std::nullopt); }
+    Headset::Step const step = m_headset ? m_headset->begin_frame() : Headset::Step::idle;
+    if (m_headset) {
+      // The headset sets the pace, the window must not wait as well
+      int const interval = step == Headset::Step::idle ? 1 : 0;
+      if (interval != m_swap_interval) { SDL_GL_SetSwapInterval(interval); }
+      m_swap_interval = interval;
+    }
+    switch (step) {
+      case Headset::Step::idle: {
+        Camera const view = camera();
+        draw_world(view, {}, width, height);
+        m_renderer.draw_lines(hud(view, width, height).points(), GREEN, width, height);
+        break;
+      }
+      case Headset::Step::render: {
+        Camera const seat = seat_camera();
+        Lines const lines = hud(seat, HUD_WIDTH, HUD_HEIGHT);
+        for (std::size_t i = 0; i < 2; ++i) {
+          Headset::Eye const eye = place_eye(i);
+          Attitude const axes{seat.right, seat.up, seat.forward};
+          Attitude const attitude = to_outer(axes, eye.attitude);
+          Vector const offset = to_outer(axes, eye.position);
+          Camera const view{seat.position + offset, attitude.right, attitude.up, attitude.forward, eye.frustum};
+          m_headset->begin_eye(i);
+          draw_world(view, offset * -1, eye.width, eye.height);
+          m_renderer.draw_lines(to_eye(lines.points(), eye), GREEN, eye.width, eye.height);
+          m_headset->end_eye(i);
+        }
+        m_headset->end_frame();
+        [[fallthrough]];
+      }
+      case Headset::Step::skip:
+        m_headset->mirror(width, height);
+        break;
+    }
+  }
+
+  /// The camera for a head that looks straight ahead and does not move
+  Camera seat_camera()
+  {
+    Camera result = camera();
+    if (m_view == View::cockpit) {
+      Attitude const& a = m_aircraft.attitude();
+      return {result.position, a.right, a.up, a.forward};
+    }
+    // The horizon stays level, anything else makes sick
+    bool const chase = m_view == View::chase;
+    double const heading = chase ? m_level + m_look[0] : std::atan2(result.forward.x, result.forward.z);
+    Attitude const a = Attitude::from_angles(heading, 0);
+    if (chase) {
+      result.position = m_aircraft.position() - a.forward * 24 + a.up * 5;
+      result.position.y = std::max(result.position.y, m_scene.ground(result.position.x, result.position.z).height + 1.5);
+    }
+    return {result.position, a.right, a.up, a.forward};
+  }
+
+  /// Nobody can put the head through the canopy
+  Headset::Eye place_eye(std::size_t index) const
+  {
+    auto const& eyes = m_headset->eyes();
+    Headset::Eye eye = eyes[index];
+    if (m_view != View::cockpit) { return eye; }
+    Vector const head = (eyes[0].position + eyes[1].position) * 0.5;
+    Vector const inside{std::clamp(head.x, -0.25, 0.25), std::clamp(head.y, -0.3, 0.15), std::clamp(head.z, -0.4, 0.25)};
+    eye.position = eye.position + inside - head;
+    return eye;
+  }
+
+  /// The HUD is made for the seat. All of it is infinitely far away, so that it
+  /// fits to the world behind it for both eyes. In the cockpit one only sees
+  /// what is behind the glass.
+  std::vector<Lines::Point> to_eye(std::vector<Lines::Point> const& points, Headset::Eye const& eye) const
+  {
+    constexpr double DISTANCE = 0.42, LEFT = -0.105, RIGHT = 0.105, BOTTOM = -0.085, TOP = 0.105; // of the glass
+    double const focus = HUD_HEIGHT / 2.0 / std::tan(Camera::FOV / 2);
+    std::vector<Lines::Point> result;
+    for (std::size_t i = 0; i + 1 < points.size(); i += 2) {
+      std::array<Vector, 2> ends;
+      for (std::size_t k = 0; k < 2; ++k) { ends[k] = {(points[i + k][0] - HUD_WIDTH / 2.0) / focus, (HUD_HEIGHT / 2.0 - points[i + k][1]) / focus, 1}; }
+      // Cut off where the value is negative
+      double first = 0, last = 1;
+      auto const cut = [&](double a, double b) {
+        if (a < 0 && b < 0) { last = -1; }
+        else if (a < 0) { first = std::max(first, a / (a - b)); }
+        else if (b < 0) { last = std::min(last, a / (a - b)); }
+      };
+      if (m_view == View::cockpit) {
+        double const away = DISTANCE - eye.position.z;
+        if (away < 0.05) { continue; }
+        auto const x = [&](Vector const& p) { return eye.position.x + p.x * away; };
+        auto const y = [&](Vector const& p) { return eye.position.y + p.y * away; };
+        cut(x(ends[0]) - LEFT, x(ends[1]) - LEFT);
+        cut(RIGHT - x(ends[0]), RIGHT - x(ends[1]));
+        cut(y(ends[0]) - BOTTOM, y(ends[1]) - BOTTOM);
+        cut(TOP - y(ends[0]), TOP - y(ends[1]));
+      }
+      Vector const a = to_inner(eye.attitude, ends[0]), b = to_inner(eye.attitude, ends[1]);
+      cut(a.z - 0.1, b.z - 0.1);
+      if (first >= last) { continue; }
+      for (double const t : {first, last}) {
+        Vector const p = a + (b - a) * t;
+        auto const& [left, right, bottom, top] = eye.frustum;
+        result.push_back({static_cast<float>((p.x / p.z - left) / (right - left) * eye.width),
+                          static_cast<float>((top - p.y / p.z) / (top - bottom) * eye.height)});
+      }
+    }
+    return result;
+  }
+
+  /// Everything but the HUD. The offset is from the camera to where the head of
+  /// the pilot normally is.
+  void draw_world(Camera const& view, Vector const& offset, int width, int height)
+  {
+    m_scene.closest = m_monster ? m_monster->distance(view.position) : 1e9;
     m_scene.draw(view, width, height);
     draw_effects(view, width, height);
+    if (m_view == View::other || m_view == View::monster) { return; }
 
-    if (m_view == View::other || m_view == View::monster) {
-      draw_other_hud(width, height);
-      return;
-    }
-    if (m_view != View::cockpit && m_aircraft.crashed() && m_damage >= 100) {
-      // Nothing is left of it
-    } else if (m_view != View::cockpit) {
+    // Nothing is left of it after being hit. From the inside one only sees it
+    // when looking around.
+    bool const inside = m_view == View::cockpit;
+    if (!(m_aircraft.crashed() && m_damage >= 100) && (!inside || view.own_frustum)) {
       animate(m_aircraft.gear());
-      Attitude const& a = m_aircraft.attitude();
-      Vector const offset = m_aircraft.position() - view.position;
-      Matrix const place = to_matrix(a, offset);
+      Vector const away = m_aircraft.position() - view.position;
+      Matrix const place = to_matrix(m_aircraft.attitude(), away);
       std::vector<Matrix> nodes;
       for (auto const& transform : pose(m_model, nullptr, 0)) { nodes.push_back(to_matrix(transform) * place); }
       m_renderer.begin_foreground(view.view_projection(width, height, 0.5f, 3000));
-      for (bool const blended : {false, true}) { m_renderer.draw(m_renderable, m_model, nodes, static_cast<float>(length(offset)), blended); }
+      for (bool const blended : {false, true}) { m_renderer.draw(m_renderable, m_model, nodes, static_cast<float>(length(away)), blended); }
       draw_flames(place);
-    } else {
-      m_renderer.begin_foreground(view.view_projection(width, height, 0.02f, 20));
-      m_cockpit.draw(m_aircraft, m_controls, warning());
     }
-    draw_hud(view, width, height);
+    if (inside) {
+      m_renderer.begin_foreground(view.view_projection(width, height, 0.02f, 20));
+      m_cockpit.draw(m_aircraft, m_controls, warning(), offset);
+    }
   }
 
   void draw_flames(Matrix const& place)
@@ -739,7 +881,7 @@ private:
     return m_aircraft.crashed() || (!m_aircraft.on_ground() && m_aircraft.gear() < 1 && -m_aircraft.velocity().y * 5 > height);
   }
 
-  void draw_other_hud(int width, int height)
+  Lines other_hud(int width, int height)
   {
     if (m_view == View::monster) {
       float const w = static_cast<float>(width), h = static_cast<float>(height), size = std::max(h / 45, 10.0f);
@@ -747,8 +889,7 @@ private:
       lines.text({w / 2, h * 0.06f}, "KAIJU", size, 0.5f);
       std::string const state = m_monster->dead() ? "DEAD" : std::format("HEALTH {:.0f}%", std::ceil(m_monster->health() / Monster::HEALTH * 100));
       lines.text({w / 2, h * 0.9f}, std::format("{}  {:.1f} NM AWAY", state, length(m_monster->position() - m_aircraft.position()) / 1852), size * 0.8f, 0.5f);
-      m_renderer.draw_lines(lines.points(), GREEN, width, height);
-      return;
+      return lines;
     }
     auto const& plane = m_traffic.planes().at(m_other);
     float const w = static_cast<float>(width), h = static_cast<float>(height), size = std::max(h / 45, 10.0f);
@@ -759,7 +900,7 @@ private:
     lines.text({w / 2, h * 0.06f + size * 1.8f}, std::format("{} - {}", name, plane.enemy ? "HOSTILE" : "FRIENDLY"), size * 0.8f, 0.5f);
     lines.text({w / 2, h * 0.9f}, std::format("{:.0f} KTS  {:.0f} FT  {:.0f} NM AWAY", plane.speed / KNOT, plane.position.y / FOOT,
       length(plane.position - m_aircraft.position()) / 1852), size * 0.8f, 0.5f);
-    m_renderer.draw_lines(lines.points(), GREEN, width, height);
+    return lines;
   }
 
   /// Box around friends, diamond around enemies
@@ -833,8 +974,9 @@ private:
     }
   }
 
-  void draw_hud(Camera const& view, int width, int height)
+  Lines hud(Camera const& view, int width, int height)
   {
+    if (m_view == View::other || m_view == View::monster) { return other_hud(width, height); }
     Lines lines;
     float const w = static_cast<float>(width), h = static_cast<float>(height);
     bool const inside = m_view == View::cockpit;
@@ -851,7 +993,7 @@ private:
     Lines::Point center{w / 2, h / 2}, extent{w * 0.25f, h * 0.36f};
     if (inside) {
       auto const glass = project(a.forward);
-      if (!glass) { return; }
+      if (!glass) { return lines; }
       center = *glass;
       extent = {focus * 0.2f, focus * 0.2f};
     }
@@ -921,13 +1063,18 @@ private:
     lines.text({center[0], bottom + size * 1.5f}, std::format("GUN {}  SRM {}  MRM {}", m_weapons.rounds(), m_weapons.short_missiles(), m_weapons.long_missiles()), size * 0.7f, 0.5f);
     if (m_message_time > 0) { lines.text({center[0], top + size * 3.2f}, m_message, size * 0.9f, 0.5f); }
     if (m_damage > 0) { lines.text({center[0], top + size * 2}, std::format("DAMAGE {:.0f}%", std::min(m_damage, 100.0)), size * 0.9f, 0.5f); }
-    if (m_aircraft.crashed()) { lines.text({w / 2, h * 0.3f}, m_damage >= 100 ? "ROASTED - R TO RESTART" : "CRASHED - R TO RESTART", size * 1.4f, 0.5f); }
+    if (m_aircraft.crashed()) { lines.text({w / 2, h * 0.3f}, (m_damage >= 100 ? m_fate : "CRASHED") + " - R TO RESTART", size * 1.4f, 0.5f); }
     else if (m_paused) { lines.text({w / 2, h * 0.3f}, "PAUSED", size * 1.4f, 0.5f); }
 
-    m_renderer.draw_lines(lines.points(), GREEN, width, height);
+    return lines;
   }
 
+  /// Size of the picture that the HUD is made for in a headset
+  static constexpr int HUD_WIDTH = 1200, HUD_HEIGHT = 1000;
+
   Renderer m_renderer;
+  std::unique_ptr<Headset> m_headset; ///< null if there is none
+  int m_swap_interval = 1;
   Scene m_scene;
   Model m_model;
   Renderable m_renderable;
@@ -954,6 +1101,8 @@ private:
   int m_side = 1; ///< from which wing the next missile comes
   double m_damage = 0; ///< in percent
   bool m_exploded = false;
+  std::string m_fate; ///< what happened if the damage is 100 %
+  Vector m_last; ///< position of the aircraft in the last frame
   std::string m_message;
   double m_message_time = 0; ///< for which it is still shown
   std::map<AircraftType const*, Visitor> m_visitors;
@@ -969,6 +1118,7 @@ private:
 
   View m_view;
   Attitude m_camera; ///< of the chase view
+  double m_level = 0; ///< its heading in a headset
   std::array<double, 2> m_look{}; ///< to the right and up, in radians
   Vector m_tower;
   bool m_paused = false, m_quit = false;
@@ -992,6 +1142,9 @@ void usage()
     "  --time HH[:MM]       Time of the day (default: 12:00)\n"
     "  --weather NAME       clear or cloudy (default: clear)\n"
     "  --size WxH           Window size (default: 1280x800)\n"
+    "  --vr                 Use a headset, through OpenXR\n"
+    "  --vr-simulate YAW,PITCH,ROLL  Show what both eyes would see with a head\n"
+    "                       turned by these angles, without a headset\n"
     "  --screenshot FILE    Write a PNG and exit\n"
     "  --seconds SECONDS    Fly without input before the screenshot\n"
     "\n"
@@ -1008,6 +1161,7 @@ void usage()
     "Cannon                 Space            X\n"
     "Missile                M                A\n"
     "Next/previous target   X, Z             Right stick button\n"
+    "Center the headset     C                Left stick button\n"
     "Pause                  P                Start\n"
     "Restart                R                A after a crash\n"
     "\n"
@@ -1037,6 +1191,14 @@ int run(std::vector<std::string> const& args)
     else if (arg == "--no-monster") { options.monster.clear(); }
     else if (arg == "--screenshot") { options.screenshot = value(); }
     else if (arg == "--seconds") { options.seconds = std::stod(value()); }
+    else if (arg == "--vr") { options.vr = true; }
+    else if (arg == "--vr-simulate") {
+      std::string const angles = value();
+      Headset::Pose pose{};
+      if (std::sscanf(angles.c_str(), "%lf,%lf,%lf", &pose[0], &pose[1], &pose[2]) != 3) { throw std::runtime_error("invalid angles " + angles); }
+      options.vr = true;
+      options.simulated_head = pose;
+    }
     else if (arg == "--view") {
       std::string const view = value();
       if (view == "cockpit") { options.view = View::cockpit; }
@@ -1071,6 +1233,10 @@ int run(std::vector<std::string> const& args)
       std::cout << std::format("{:<20} {:.0f} m, heading {:03.0f}\n", runway.airfield, runway.length, runway.heading / DEGREE);
     }
     return 0;
+  }
+  if (options.vr && !std::getenv("SDL_VIDEODRIVER") && !std::getenv("SDL_VIDEO_DRIVER")) {
+    // SteamVR only works with GLX, so rather use XWayland than Wayland
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "x11,wayland");
   }
   Game game(archive, options);
   if (options.other) { game.look_at_others(); }

@@ -13,7 +13,8 @@ import sys
 import zlib
 from pathlib import Path
 
-SIDES = 18
+SIDES = 28
+SCALE = 10  # everything below is for a height of 97 m
 
 
 def add(a, b): return tuple(x + y for x, y in zip(a, b))
@@ -32,6 +33,8 @@ class Obj:
         self.count = [0, 0, 0]
 
     def put(self, kind, values):
+        if kind == "v": values = mul(values, SCALE)
+        if kind == "vt": values = mul(values, 4)  # small scales make it look big
         self.lines.append(kind + " " + " ".join(f"{v:.3f}" for v in values))
         index = ("v", "vt", "vn").index(kind)
         self.count[index] += 1
@@ -154,7 +157,7 @@ def build():
     obj, joints = Obj(), []
     def part(name, parent, pivot):
         obj.part(name)
-        joints.append(f"joint {name} {parent} " + " ".join(f"{v:g}" for v in pivot))
+        joints.append(f"joint {name} {parent} " + " ".join(f"{v * SCALE:g}" for v in pivot))
 
     part("body", "-", (0, 38, -4))
     obj.material("hide")

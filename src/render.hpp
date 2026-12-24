@@ -26,6 +26,13 @@ Matrix operator*(Matrix const& a, Matrix const& b);
 Matrix to_matrix(NodeTransform const& transform);
 Matrix perspective(float fov, float aspect, float near, float far);
 
+/// Edges of the picture, one meter in front of the camera
+struct Frustum
+{
+  float left, right, bottom, top;
+};
+Matrix perspective(Frustum const& frustum, float near, float far);
+
 /// Search the Steam libraries for typhoon.dat, empty if there is none
 std::string find_archive();
 
@@ -134,7 +141,7 @@ public:
   /// game, but reaches everywhere. Call it after begin(). The rows of the
   /// matrix are the directions right, up and forward of the camera.
   /// Everything has the color of the fog if it is not clear.
-  void draw_sky(Matrix const& camera, float fov, float aspect, bool clear);
+  void draw_sky(Matrix const& camera, Frustum const& frustum, bool clear);
 
   /// Clear the screen
   void begin(int width, int height, Matrix const& view_projection, Environment const& environment, bool wireframe, bool cull);

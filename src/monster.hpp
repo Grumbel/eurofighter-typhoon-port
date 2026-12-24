@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <functional>
 #include <optional>
 #include <vector>
@@ -19,14 +20,22 @@ class Monster
 {
 public:
   static constexpr double HEALTH = 600;
-  static constexpr double SIGHT = 5000; ///< turns towards aircraft within this distance
-  static constexpr double BREATH_RANGE = 2500;
-  static constexpr double BREATH_RADIUS = 14;
 
   enum class Breath { ready, charging, firing, resting };
 
   Monster() = default;
-  Monster(Model model, Vector const& home, double heading);
+  explicit Monster(Model model);
+
+  void place(Vector const& home, double heading);
+
+  /// Compared to one that is 97 m tall
+  double size() const { return m_size; }
+  /// Large animals move slower for their size, and reach further
+  double pace() const { return m_pace; }
+  double territory() const { return 700 * m_pace; } ///< width of the square in which it walks around
+  double sight() const { return 4000 * m_pace; } ///< turns towards aircraft within this distance
+  double breath_range() const { return 2000 * m_pace; }
+  double breath_radius() const { return 8 * m_pace; }
 
   /// Prey is where the aircraft is, if there is one
   void step(double seconds, std::optional<Vector> const& prey, std::function<Surface(double, double)> const& ground);
@@ -39,7 +48,15 @@ public:
   Attitude attitude() const;
   Vector center() const; ///< to aim at
   std::vector<NodeTransform> const& pose() const { return m_pose; }
-  std::vector<Target> targets(std::size_t id) const;
+
+  /// Empty if it is dead. Only valid as long as the monster does not move.
+  std::optional<Target> target(std::size_t id) const;
+
+  /// Where a line enters it, as a part of the line
+  std::optional<double> strike(Vector const& from, Vector const& to) const;
+
+  /// Roughly how far something is from its skin
+  double distance(Vector const& position) const;
 
   double health() const { return m_health; }
   bool dead() const { return m_health <= 0; }
@@ -50,20 +67,26 @@ public:
   double breath_length() const;
 
 private:
-  struct Ball
+  /// What belongs to a node, relative to it
+  struct Part
   {
     std::size_t node;
+    std::vector<Vec3> points;
+    std::vector<std::array<std::size_t, 3>> triangles;
     Vec3 center;
     float radius;
   };
 
   void animate();
   Vector to_world(Vec3 const& position) const;
+  Vec3 to_part(Part const& part, Vector const& position) const;
 
   Model m_model;
   std::vector<NodeTransform> m_pose;
-  std::vector<Ball> m_balls; ///< what can be hit
+  std::vector<Part> m_parts;
   float m_height = 1;
+  double m_size = 1, m_pace = 1;
+  double m_reach = 1; ///< from the center
   std::optional<std::size_t> m_head;
   Vec3 m_mouth; ///< relative to the head
 

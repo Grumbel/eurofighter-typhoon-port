@@ -32,10 +32,10 @@ void Effects::smoke(Vector const& position, double size, float gray, double life
                          {gray, gray, gray}, {gray, gray, gray}, 0.55f, false, shape()});
 }
 
-void Effects::sparks(Vector const& position)
+void Effects::sparks(Vector const& position, float size)
 {
-  m_particles.push_back({position, {}, 0, 0.15, 4, 0, {1, 0.9f, 0.6f}, {1, 0.6f, 0.2f}, 1, true, 0});
-  m_particles.push_back({position, random_vector(3) + Vector{0, 4, 0}, 0, 1.2, 2, 5, {0.4f, 0.38f, 0.35f}, {0.5f, 0.5f, 0.5f}, 0.5f, false, shape()});
+  m_particles.push_back({position, {}, 0, 0.15, 4 * size, 0, {1, 0.9f, 0.6f}, {1, 0.6f, 0.2f}, 1, true, 0});
+  m_particles.push_back({position, random_vector(3) + Vector{0, 4, 0}, 0, 1.2, 2 * size, 5 * size, {0.4f, 0.38f, 0.35f}, {0.5f, 0.5f, 0.5f}, 0.5f, false, shape()});
 }
 
 void Effects::step(double seconds)

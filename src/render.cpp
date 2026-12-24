@@ -123,13 +123,14 @@ void main()
 
 constexpr char const* SKY_VERTEX_SHADER = R"(#version 330 core
 uniform mat4 camera;
-uniform vec2 extent;
+uniform vec4 frustum; // left, right, bottom, top
 out vec3 direction;
 void main()
 {
   // A triangle that covers the whole screen
   vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
-  direction = p.x * extent.x * camera[0].xyz + p.y * extent.y * camera[1].xyz + camera[2].xyz;
+  vec2 place = mix(frustum.xz, frustum.yw, p * 0.5 + 0.5);
+  direction = place.x * camera[0].xyz + place.y * camera[1].xyz + camera[2].xyz;
   gl_Position = vec4(p, 1.0, 1.0);
 }
 )";
@@ -257,6 +258,13 @@ Matrix perspective(float fov, float aspect, float near, float far)
   float const y = 1 / std::tan(fov / 2);
   // Left-handed, z points into the screen
   return {y / aspect, 0, 0, 0, 0, y, 0, 0, 0, 0, (far + near) / (far - near), 1, 0, 0, -2 * far * near / (far - near), 0};
+}
+
+Matrix perspective(Frustum const& f, float near, float far)
+{
+  float const w = f.right - f.left, h = f.top - f.bottom;
+  return {2 / w, 0, 0, 0, 0, 2 / h, 0, 0, -(f.right + f.left) / w, -(f.top + f.bottom) / h, (far + near) / (far - near), 1,
+          0, 0, -2 * far * near / (far - near), 0};
 }
 
 std::string find_archive()
@@ -454,15 +462,14 @@ void Renderer::begin(int width, int height, Matrix const& view_projection, Envir
   gl::Uniform2f(m_uniforms["fog_range"], environment.fog_start, environment.fog_end);
 }
 
-void Renderer::draw_sky(Matrix const& camera, float fov, float aspect, bool clear)
+void Renderer::draw_sky(Matrix const& camera, Frustum const& frustum, bool clear)
 {
-  float const y = std::tan(fov / 2);
   glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
   glDisable(GL_DEPTH_TEST);
   glDisable(GL_CULL_FACE);
   gl::UseProgram(m_sky_program);
   gl::UniformMatrix4fv(gl::GetUniformLocation(m_sky_program, "camera"), 1, GL_FALSE, camera.data());
-  gl::Uniform2f(gl::GetUniformLocation(m_sky_program, "extent"), y * aspect, y);
+  gl::Uniform4f(gl::GetUniformLocation(m_sky_program, "frustum"), frustum.left, frustum.right, frustum.bottom, frustum.top);
   gl::Uniform4f(gl::GetUniformLocation(m_sky_program, "horizon"),
                 m_environment.fog[0], m_environment.fog[1], m_environment.fog[2], clear ? 1 : 0);
   gl::BindVertexArray(m_sky_array);

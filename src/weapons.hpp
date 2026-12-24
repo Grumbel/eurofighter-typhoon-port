@@ -12,12 +12,16 @@
 
 namespace typhoon {
 
-/// Part of something that can be hit. Large things have several with the same id.
+/// Something that can be hit
 struct Target
 {
   std::size_t id;
   Vector position, velocity;
   double radius;
+
+  /// For things that are not round: where a line hits it, as a part of the
+  /// line. The radius has to be large enough for all of it.
+  std::function<std::optional<double>(Vector const& from, Vector const& to)> surface = {};
 };
 
 /// Cannon and missiles of the player. The numbers are rough published figures.

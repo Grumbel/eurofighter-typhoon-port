@@ -28,8 +28,9 @@ public:
   /// Draw the contents of the screens. Call it before anything else is drawn.
   void draw_screens(Aircraft const& aircraft, Controls const& controls, Traffic const& traffic, std::optional<Vector> const& monster);
 
-  /// Draw the cockpit around the camera, after Renderer::begin_foreground()
-  void draw(Aircraft const& aircraft, Controls const& controls, bool warning);
+  /// Draw the cockpit around the camera, after Renderer::begin_foreground(). The
+  /// offset is from the camera to where the head of the pilot normally is.
+  void draw(Aircraft const& aircraft, Controls const& controls, bool warning, Vector const& offset);
 
 private:
   struct Part

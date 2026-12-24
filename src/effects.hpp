@@ -18,7 +18,7 @@ class Effects
 public:
   void explosion(Vector const& position, double size, Vector const& velocity = {});
   void smoke(Vector const& position, double size, float gray, double life);
-  void sparks(Vector const& position);
+  void sparks(Vector const& position, float size);
   void step(double seconds);
   void clear() { m_particles.clear(); }
 

@@ -40,9 +40,31 @@ with CMake, a C++23 compiler, SDL3 and OpenGL.
 
 `typhoonfly` has a cannon (Space), missiles (M) and X and Z to select a target.
 `--help` lists everything, including the gamepad. Hostile aircraft do not shoot
-back yet, but the giant lizard near the start does: its plates glow before it
-breathes, turn away then. Landing and stopping reloads the weapons and repairs
+back yet, but the giant lizard near the start does. It is almost a kilometer tall.
+Its plates glow for four seconds before it breathes, and the breath can hardly
+follow, so turn away as soon as you see it. Landing and stopping reloads the weapons and repairs
 the aircraft. `--no-monster` leaves it at home.
+
+### Virtual reality
+
+    nix run .#typhoonfly -- --vr
+
+This needs a running OpenXR runtime with OpenGL, such as SteamVR, Monado or
+WiVRn. It starts in the cockpit, the other views work as well. C or a click with
+the left stick makes the current position of the head the center. Keyboard and
+gamepad are the same as without a headset, controllers for the hands are not
+supported. The window needs the focus and shows what the left eye sees.
+
+SteamVR needs GLX, so an X11 window is used if possible. Its runtime also loads
+`libuuid`, `libGL`, `libEGL` and `libvulkan` by name, which are not in the usual
+places on NixOS: the package has them in the search path of the program, the
+development shell in `LD_LIBRARY_PATH`. If it still does not start, the reason
+is in `logs/xrclient_typhoonfly.txt` of Steam.
+
+To see what a headset would show without having one, here with the head turned to
+the right by 30 degrees:
+
+    nix run .#typhoonfly -- --vr-simulate 30,0,0
 
 ### Own models
 
@@ -76,4 +98,4 @@ most other 3D programs can write. To use another one, or to look at it:
    weapons and a monster to use them on, but hostile aircraft do not shoot back
    yet. The flight model is a new one based on published figures, not that of the
    original.
-5. Gamepads, VR through OpenXR and other enhancements
+5. Gamepads and VR through OpenXR: work in `typhoonfly`, see above

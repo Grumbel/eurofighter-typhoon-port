@@ -4,6 +4,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -30,6 +31,9 @@ struct Camera
 
   Vector position;
   Vector right{1, 0, 0}, up{0, 1, 0}, forward{0, 0, 1};
+  std::optional<Frustum> own_frustum = {}; ///< for headsets, instead of FOV
+
+  Frustum frustum(int width, int height) const;
 
   /// For things relative to the position of the camera
   Matrix view_projection(int width, int height, float near, float far) const;
@@ -80,6 +84,7 @@ public:
   TextureCache& textures() { return m_textures; }
 
   float range = 0; ///< how far to see in meters
+  double closest = 1e9; ///< distance from the camera to standing movers
   double hour = 12;
   bool show_objects = true, show_clouds = true, wireframe = false;
 

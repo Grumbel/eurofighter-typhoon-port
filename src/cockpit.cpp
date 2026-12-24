@@ -216,7 +216,7 @@ void Cockpit::set_lamp(std::string const& material, bool on)
   }
 }
 
-void Cockpit::draw(Aircraft const& aircraft, Controls const& controls, bool warning)
+void Cockpit::draw(Aircraft const& aircraft, Controls const& controls, bool warning, Vector const& offset)
 {
   for (char const* name : {"x_apilot", "x_bfuel", "x_ecm", "x_irlock", "x_lengine", "x_rengine", "x_mlaunch", "x_nflare",
                            "x_nochaff", "x_rlock", "x_wcdead", "x_blank1", "x_blank2", "x_blank3", "x_blank4", "x_blank5",
@@ -229,7 +229,7 @@ void Cockpit::draw(Aircraft const& aircraft, Controls const& controls, bool warn
   set_lamp("x_rwarn", warning);
 
   Attitude const& a = aircraft.attitude();
-  Matrix const place = to_matrix(a, {});
+  Matrix const place = to_matrix(a, offset);
   std::vector<Matrix> nodes;
   auto const transforms = pose(m_cockpit.model, nullptr, 0);
   for (std::size_t i = 0; i < transforms.size(); ++i) {

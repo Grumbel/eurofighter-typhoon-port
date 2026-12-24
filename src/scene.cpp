@@ -24,7 +24,14 @@ Matrix Camera::view_projection(int width, int height, float near, float far) con
   auto const f = [](double value) { return static_cast<float>(value); };
   Matrix const rotate{f(right.x), f(up.x), f(forward.x), 0, f(right.y), f(up.y), f(forward.y), 0,
                       f(right.z), f(up.z), f(forward.z), 0, 0, 0, 0, 1};
-  return rotate * perspective(FOV, f(width) / f(std::max(height, 1)), near, far);
+  return rotate * perspective(frustum(width, height), near, far);
+}
+
+Frustum Camera::frustum(int width, int height) const
+{
+  if (own_frustum) { return *own_frustum; }
+  float const y = std::tan(FOV / 2), x = y * static_cast<float>(width) / static_cast<float>(std::max(height, 1));
+  return {-x, x, -y, y};
 }
 
 Scene::Scene(Archive const& archive, std::string const& path, Renderer& renderer) :
@@ -221,7 +228,7 @@ void Scene::draw(Camera const& camera, int width, int height)
   std::sort(instances.begin(), instances.end(), [](auto const& a, auto const& b) { return a.distance < b.distance; });
 
   double const above = camera.position.y - ground(camera.position.x, camera.position.z).height;
-  float const near = static_cast<float>(std::clamp(above * 0.1, 1.0, 100.0));
+  float const near = static_cast<float>(std::clamp(std::min(above, closest) * 0.1, 1.0, 100.0));
   m_near = near;
   m_view_projection = camera.view_projection(width, height, near, range * 1.5f);
   // The sun goes around once a day and is always at the same elevation
@@ -242,8 +249,7 @@ void Scene::draw(Camera const& camera, int width, int height)
     static_cast<float>(camera.up.x), static_cast<float>(camera.up.y), static_cast<float>(camera.up.z), 0,
     static_cast<float>(camera.forward.x), static_cast<float>(camera.forward.y), static_cast<float>(camera.forward.z), 0,
     0, 0, 0, 1};
-  float const aspect = static_cast<float>(width) / static_cast<float>(std::max(height, 1));
-  if (!wireframe) { m_renderer.draw_sky(directions, Camera::FOV, aspect, above_cover || !show_clouds); }
+  if (!wireframe) { m_renderer.draw_sky(directions, camera.frustum(width, height), above_cover || !show_clouds); }
 
   for (auto const& instance : instances) { draw(instance, false); }
   // From back to front

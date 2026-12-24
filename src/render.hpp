@@ -57,6 +57,7 @@ class Renderable
 public:
   struct Call
   {
+    std::string material; ///< name in lower case
     std::size_t node;
     Mesh const* mesh; ///< only drawn if selected by the level of detail
     GLsizei count;
@@ -78,6 +79,7 @@ public:
   Renderable& operator=(Renderable const&) = delete;
 
   std::vector<Call> const& calls() const { return m_calls; }
+  std::vector<Call>& calls() { return m_calls; } ///< to change colors and textures
   GLuint array() const { return m_array; }
 
 private:
@@ -91,6 +93,18 @@ class Renderer
 {
 public:
   using Color = std::array<float, 3>;
+
+  /// A screen in the cockpit, which shows lines. The frame around it comes from
+  /// an image.
+  struct Screen
+  {
+    static constexpr int TEXTURE_SIZE = 512;
+    static constexpr int BORDER = 86; ///< of the texture, for the frame
+    static constexpr int MARGIN = 26; ///< inside of the border, partly hidden by the frame
+    static constexpr int SIZE = TEXTURE_SIZE - 2 * (BORDER + MARGIN);
+    GLuint framebuffer = 0;
+    Texture texture;
+  };
 
   struct Environment
   {
@@ -133,6 +147,12 @@ public:
 
   /// Pairs of points in pixels from the top left, on top of everything
   void draw_lines(std::vector<std::array<float, 2>> const& points, Color const& color, int width, int height);
+
+  Screen create_screen(Image const& frame);
+
+  /// Replace the contents, points are in pixels from the top left of the
+  /// screen. This has to be done before begin().
+  void draw_screen(Screen const& screen, std::vector<std::array<float, 2>> const& points, Color const& color);
 
   /// Call the function with a hidden framebuffer and write the result as PNG
   void screenshot(std::string const& filename, int width, int height, std::function<void()> const& function);

@@ -28,7 +28,7 @@ target_compile_definitions(typhoon PUBLIC
 add_executable(typhoondat src/typhoondat.cpp)
 target_link_libraries(typhoondat PRIVATE typhoon)
 
-add_library(render STATIC src/render.cpp src/scene.cpp)
+add_library(render STATIC src/cockpit.cpp src/lines.cpp src/render.cpp src/scene.cpp)
 target_link_libraries(render PUBLIC typhoon SDL3::SDL3 OpenGL::GL)
 
 add_executable(typhoonview src/typhoonview.cpp)

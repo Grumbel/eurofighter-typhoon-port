@@ -189,6 +189,26 @@ int main()
   CHECK(std::abs(world.objects[0].heading - 1.5708f) < 0.001f);
   CHECK(throws([] { World().parse_environment(bytes("ADDOBJ HUT.HMF SCALE\n")); }));
 
+  // Runways are relative to the place of the airfield, a quarter turn is 16384
+  World airfields;
+  airfields.places = {{"_AF_Test", 1000, 2000}};
+  airfields.parse_airbases(bytes("AIRBASE_TYPE \"test\"\nRUNWAY 10 -20 3000 60 16384 2 1 2\nEND_AIRBASE\n"
+                                 "AIRBASE_TYPE \"unknown\"\nRUNWAY 1 1 1 1 0 0\nEND_AIRBASE\n"));
+  CHECK(airfields.runways.size() == 1);
+  CHECK(airfields.runways.at(0).airfield == "Test" && airfields.runways.at(0).length == 3000);
+  CHECK(airfields.runways.at(0).x == 1010 && airfields.runways.at(0).z == 1980);
+  CHECK(std::abs(airfields.runways.at(0).heading - 1.5708) < 0.001);
+
+  // Positions of an animation are between 0 and 1, other nodes stay
+  Model moving;
+  moving.nodes = {{"wing", -1, {}, {}}, {"tail", -1, {5, 0, 0}, {}}};
+  Animation flap;
+  flap.tracks = {{"WING", {{{1, 0, 0, 0, 1, 0, 0, 0, 1}, {1, 0, 0}}, {{1, 0, 0, 0, 1, 0, 0, 0, 1}, {2, 0, 0}}, {{1, 0, 0, 0, 1, 0, 0, 0, 1}, {3, 0, 0}}}}};
+  apply(moving, flap, 0.5);
+  CHECK(moving.nodes[0].translation.x == 2 && moving.nodes[1].translation.x == 5);
+  apply(moving, flap, 7);
+  CHECK(moving.nodes[0].translation.x == 3);
+
   // Two pixels: nothing and a cloud, stored from the bottom to the top
   auto const make_bmp = [](std::uint32_t upper, std::uint32_t lower) {
     Writer bmp;

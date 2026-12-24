@@ -13,7 +13,9 @@
 #include <optional>
 
 #include "archive.hpp"
+#include "cockpit.hpp"
 #include "flight.hpp"
+#include "lines.hpp"
 #include "scene.hpp"
 
 using namespace typhoon;
@@ -43,65 +45,41 @@ struct Options
   int width = 1280, height = 800;
 };
 
-/// Text and symbols out of lines
-class Lines
+/// The flame behind an engine: a bright core and a longer cone around it, both
+/// one meter long and pointing backwards
+Model flame_model()
 {
-public:
-  using Point = std::array<float, 2>;
-
-  void line(Point a, Point b)
-  {
-    m_points.push_back(a);
-    m_points.push_back(b);
-  }
-
-  void circle(Point center, float radius)
-  {
+  auto mesh = std::make_shared<Mesh>();
+  mesh->materials = {"flame"};
+  VertexBuffer buffer{0, {}, {{0, {}}}};
+  auto const cone = [&](float radius, float length, std::uint32_t start, std::uint32_t middle) {
     constexpr int COUNT = 16;
-    auto const point = [&](int i) {
-      float const angle = static_cast<float>(i) * 2 * SDL_PI_F / COUNT;
-      return Point{center[0] + radius * std::cos(angle), center[1] + radius * std::sin(angle)};
-    };
-    for (int i = 0; i < COUNT; ++i) { line(point(i), point(i + 1)); }
-  }
-
-  /// Align is 0 for left, 0.5 for centered, 1 for right
-  void text(Point position, std::string const& string, float height, float align = 0)
-  {
-    float const unit = height / 4;
-    float x = position[0] - align * (static_cast<float>(string.size()) * 3 - 1) * unit;
-    for (char const c : string) {
-      // Strokes on a grid of 3 columns and 5 rows, from the top left
-      static std::map<char, std::string> const glyphs{
-        {'0', "0020 2024 2404 0400"}, {'1', "1014"}, {'2', "0020 2022 2202 0204 0424"},
-        {'3', "0020 2024 2404 0222"}, {'4', "0002 0222 2024"}, {'5', "2000 0002 0222 2224 2404"},
-        {'6', "2000 0004 0424 2422 2202"}, {'7', "0020 2014"}, {'8', "0020 2024 2404 0400 0222"},
-        {'9', "2202 0200 0020 2024 2404"}, {'-', "0222"}, {'.', "1314"}, {'%', "2004 0001 2324"}, {':', "1011 1314"},
-        {'A', "0401 0110 1021 2124 0222"}, {'B', "0004 0010 1021 2112 0212 1223 2314 1404"}, {'C', "2000 0004 0424"},
-        {'D', "0004 0010 1021 2123 2314 1404"}, {'E', "2000 0004 0424 0212"}, {'F', "2000 0004 0212"},
-        {'G', "2000 0004 0424 2422 2212"}, {'H', "0004 2024 0222"}, {'I', "1014"}, {'J', "2024 2404 0403"},
-        {'K', "0004 2002 0224"}, {'L', "0004 0424"}, {'M', "0400 0012 1220 2024"}, {'N', "0400 0024 2420"},
-        {'O', "0020 2024 2404 0400"}, {'P', "0400 0020 2022 2202"}, {'Q', "0020 2024 2404 0400 1324"},
-        {'R', "0400 0020 2022 2202 1224"}, {'S', "2000 0002 0222 2224 2404"}, {'T', "0020 1014"},
-        {'U', "0004 0424 2420"}, {'V', "0014 1420"}, {'W', "0004 0412 1224 2420"}, {'X', "0024 2004"},
-        {'Y', "0012 2012 1214"}, {'Z', "0020 2004 0424"}};
-      if (auto const it = glyphs.find(c); it != glyphs.end()) {
-        for (std::size_t i = 0; i + 3 < it->second.size(); i += 5) {
-          auto const point = [&](std::size_t k) {
-            return Point{x + static_cast<float>(it->second[k] - '0') * unit, position[1] + static_cast<float>(it->second[k + 1] - '0') * unit};
-          };
-          line(point(i), point(i + 2));
-        }
+    struct Ring { float z, radius; std::uint32_t color; };
+    std::array<Ring, 3> const rings{{{0, radius, start}, {-0.35f * length, radius * 0.9f, middle}, {-length, 0, middle & 0xffffff}}};
+    auto const base = static_cast<std::uint16_t>(buffer.vertices.size());
+    for (auto const& ring : rings) {
+      for (int i = 0; i <= COUNT; ++i) {
+        float const angle = static_cast<float>(i) * 2 * SDL_PI_F / COUNT;
+        Vertex vertex;
+        vertex.position = {ring.radius * std::cos(angle), ring.radius * std::sin(angle), ring.z};
+        vertex.diffuse = ring.color;
+        buffer.vertices.push_back(vertex);
       }
-      x += 3 * unit;
     }
-  }
-
-  std::vector<Point> const& points() const { return m_points; }
-
-private:
-  std::vector<Point> m_points;
-};
+    for (int ring = 0; ring < 2; ++ring) {
+      for (int i = 0; i < COUNT; ++i) {
+        int const a = base + ring * (COUNT + 1) + i, b = a + COUNT + 1;
+        for (int const index : {a, a + 1, b, a + 1, b + 1, b}) { buffer.submeshes[0].indices.push_back(static_cast<std::uint16_t>(index)); }
+      }
+    }
+  };
+  cone(0.30f, 0.55f, 0xe0d8e8ff, 0xb0ffd890);
+  cone(0.42f, 1.0f, 0x90ffb060, 0x70ff7828);
+  mesh->buffers.push_back(std::move(buffer));
+  Model model;
+  model.nodes.push_back({"flame", -1, {}, {{mesh, 0}}});
+  return model;
+}
 
 class Game
 {
@@ -111,12 +89,20 @@ public:
     m_scene(archive, options.world, m_renderer),
     m_model(m_scene.loader().load("obj\\aircraft\\typhoon\\hmf\\typhoon.hmf")),
     m_renderable(m_scene.loader(), m_scene.textures(), m_model),
+    m_flame(flame_model()),
+    m_flame_renderable(m_scene.loader(), m_scene.textures(), m_flame),
+    m_cockpit(m_scene, m_renderer),
     m_altitude(options.altitude),
     m_view(options.view)
   {
     for (auto& animation : m_scene.loader().animations(m_model)) {
       std::string const name = animation.name.substr(0, animation.name.rfind('.'));
       m_animations.emplace(name, std::move(animation));
+    }
+    for (auto& call : m_flame_renderable.calls()) {
+      call.lit = false;
+      call.blend = true;
+      call.depth_write = false;
     }
     m_scene.set_weather(options.weather);
     m_scene.hour = options.hour;
@@ -363,13 +349,14 @@ private:
     }
     Attitude attitude = m_view == View::cockpit ? m_aircraft.attitude() : m_camera;
     attitude.rotate(0, 0, m_look[0]);
-    attitude.rotate(m_look[1], 0, 0);
+    // Not straight ahead, or most of the cockpit would be out of view
+    attitude.rotate(m_look[1] - (m_view == View::cockpit ? 10 * DEGREE : 0), 0, 0);
     result.right = attitude.right;
     result.up = attitude.up;
     result.forward = attitude.forward;
     if (m_view == View::cockpit) {
       Attitude const& a = m_aircraft.attitude();
-      result.position = position + a.forward * 5 + a.up * 1.2;
+      result.position = position + a.forward * Cockpit::EYE_FORWARD + a.up * Cockpit::EYE_UP;
     } else {
       result.position = position - result.forward * 24 + result.up * 5;
       result.position.y = std::max(result.position.y, m_scene.ground(result.position.x, result.position.z).height + 1.5);
@@ -380,28 +367,54 @@ private:
   void draw(int width, int height)
   {
     Camera const view = camera();
+    if (m_view == View::cockpit) { m_cockpit.draw_screens(m_aircraft, m_controls); }
     m_scene.draw(view, width, height);
 
     if (m_view != View::cockpit) {
       animate(m_aircraft.gear());
       Attitude const& a = m_aircraft.attitude();
       Vector const offset = m_aircraft.position() - view.position;
-      auto const f = [](double value) { return static_cast<float>(value); };
-      Matrix const place{f(a.right.x), f(a.right.y), f(a.right.z), 0, f(a.up.x), f(a.up.y), f(a.up.z), 0,
-                         f(a.forward.x), f(a.forward.y), f(a.forward.z), 0, f(offset.x), f(offset.y), f(offset.z), 1};
+      Matrix const place = to_matrix(a, offset);
       std::vector<Matrix> nodes;
       for (auto const& transform : pose(m_model, nullptr, 0)) { nodes.push_back(to_matrix(transform) * place); }
       m_renderer.begin_foreground(view.view_projection(width, height, 0.5f, 3000));
-      for (bool const blended : {false, true}) { m_renderer.draw(m_renderable, m_model, nodes, f(length(offset)), blended); }
+      for (bool const blended : {false, true}) { m_renderer.draw(m_renderable, m_model, nodes, static_cast<float>(length(offset)), blended); }
+      draw_flames(place);
+    } else {
+      m_renderer.begin_foreground(view.view_projection(width, height, 0.02f, 20));
+      m_cockpit.draw(m_aircraft, m_controls, warning());
     }
     draw_hud(view, width, height);
+  }
+
+  void draw_flames(Matrix const& place)
+  {
+    double const reheat = (m_aircraft.thrust() - Aircraft::REHEAT) / (1 - Aircraft::REHEAT);
+    if (reheat <= 0) { return; }
+    for (float const x : {-0.55f, 0.55f}) {
+      // Flicker, not the same for both engines
+      double const flicker = 1 + 0.06 * std::sin(m_time * 71 + x * 9) + 0.04 * std::sin(m_time * 113 + x * 5);
+      auto const length = static_cast<float>((1.5 + 3.5 * reheat) * flicker);
+      // At the end of the nozzles
+      Matrix const local{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, length, 0, x, 0.04f, -5.7f, 1};
+      m_renderer.draw(m_flame_renderable, m_flame, {local * place}, 0, true);
+    }
+  }
+
+  /// Less than five seconds until it hits the ground
+  bool warning()
+  {
+    Vector const& position = m_aircraft.position();
+    double const height = position.y - m_scene.ground(position.x, position.z).height;
+    return m_aircraft.crashed() || (!m_aircraft.on_ground() && m_aircraft.gear() < 1 && -m_aircraft.velocity().y * 5 > height);
   }
 
   void draw_hud(Camera const& view, int width, int height)
   {
     Lines lines;
     float const w = static_cast<float>(width), h = static_cast<float>(height);
-    float const size = std::max(h / 50, 10.0f);
+    bool const inside = m_view == View::cockpit;
+    float const size = inside ? std::max(h / 72, 8.0f) : std::max(h / 50, 10.0f);
     float const focus = h / 2 / std::tan(Camera::FOV / 2);
     auto const project = [&](Vector const& direction) -> std::optional<Lines::Point> {
       double const depth = dot(direction, view.forward);
@@ -409,9 +422,16 @@ private:
       return Lines::Point{w / 2 + focus * static_cast<float>(dot(direction, view.right) / depth),
                           h / 2 - focus * static_cast<float>(dot(direction, view.up) / depth)};
     };
-    auto const visible = [&](Lines::Point const& p) { return std::abs(p[0] - w / 2) < w * 0.25f && std::abs(p[1] - h / 2) < h * 0.36f; };
-
     Attitude const& a = m_aircraft.attitude();
+    // In the cockpit everything is on the glass, which moves with the aircraft
+    Lines::Point center{w / 2, h / 2}, extent{w * 0.25f, h * 0.36f};
+    if (inside) {
+      auto const glass = project(a.forward);
+      if (!glass) { return; }
+      center = *glass;
+      extent = {focus * 0.2f, focus * 0.2f};
+    }
+    auto const visible = [&](Lines::Point const& p) { return std::abs(p[0] - center[0]) < extent[0] && std::abs(p[1] - center[1]) < extent[1]; };
     if (m_view != View::tower) {
       // Pitch ladder, around the heading of the nose
       double const heading = a.heading();
@@ -448,10 +468,12 @@ private:
       }
     }
 
-    float const left = w * 0.16f, right = w * 0.84f, middle = h / 2;
+    float const left = inside ? center[0] - extent[0] * 0.75f : w * 0.16f, right = inside ? center[0] + extent[0] * 0.75f : w * 0.84f;
+    float const top = inside ? center[1] - extent[1] : h * 0.06f, bottom = inside ? center[1] + extent[1] * 0.65f : h * 0.88f;
+    float const middle = center[1];
     double const degrees = a.heading() / DEGREE;
     int const heading = static_cast<int>(std::lround(degrees < 0 ? degrees + 360 : degrees)) % 360;
-    lines.text({w / 2, h * 0.06f}, std::format("{:03}", heading), size * 1.2f, 0.5f);
+    lines.text({center[0], top}, std::format("{:03}", heading), size * 1.2f, 0.5f);
     lines.text({left, middle - size}, std::format("{:.0f}", m_aircraft.speed() / KNOT), size * 1.4f, 1);
     lines.text({left, middle + size}, std::format("M {:.2f}", m_aircraft.mach()), size * 0.8f, 1);
     lines.text({left, middle + size * 2.4f}, std::format("G {:.1f}", m_aircraft.load()), size * 0.8f, 1);
@@ -465,10 +487,11 @@ private:
     std::string const thrust = throttle > Aircraft::REHEAT
       ? std::format("REHEAT {:.0f}%", (throttle - Aircraft::REHEAT) / (1 - Aircraft::REHEAT) * 100)
       : std::format("THR {:.0f}%", throttle / Aircraft::REHEAT * 100);
-    lines.text({left, h * 0.88f}, thrust, size * 0.8f, 1);
+    float const inset = inside ? extent[0] * 0.3f : 0;
+    lines.text({left + inset, bottom}, thrust, size * 0.8f, inside ? 0.5f : 1.0f);
     std::string state = m_aircraft.gear() == 1 ? "GEAR" : m_aircraft.gear() > 0 ? "GEAR MOVING" : "";
     if (m_controls.airbrake) { state += state.empty() ? "BRAKE" : " BRAKE"; }
-    lines.text({right, h * 0.88f}, state, size * 0.8f);
+    lines.text({right - inset, bottom}, state, size * 0.8f, inside ? 0.5f : 0.0f);
     if (m_aircraft.crashed()) { lines.text({w / 2, h * 0.3f}, "CRASHED - R TO RESTART", size * 1.4f, 0.5f); }
     else if (m_paused) { lines.text({w / 2, h * 0.3f}, "PAUSED", size * 1.4f, 0.5f); }
 
@@ -479,6 +502,9 @@ private:
   Scene m_scene;
   Model m_model;
   Renderable m_renderable;
+  Model m_flame;
+  Renderable m_flame_renderable;
+  Cockpit m_cockpit;
   std::map<std::string, Animation> m_animations; ///< by name without extension
   SDL_Gamepad* m_gamepad = nullptr;
 

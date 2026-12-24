@@ -35,6 +35,9 @@ struct Camera
   Matrix view_projection(int width, int height, float near, float far) const;
 };
 
+/// Places a model with its origin at the offset
+Matrix to_matrix(Attitude const& attitude, Vector const& offset);
+
 /// Draws the world with all objects, clouds and the sky
 class Scene
 {

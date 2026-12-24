@@ -11,6 +11,14 @@
 
 namespace typhoon {
 
+Matrix to_matrix(Attitude const& attitude, Vector const& offset)
+{
+  auto const f = [](double value) { return static_cast<float>(value); };
+  auto const& [right, up, forward] = attitude;
+  return {f(right.x), f(right.y), f(right.z), 0, f(up.x), f(up.y), f(up.z), 0,
+          f(forward.x), f(forward.y), f(forward.z), 0, f(offset.x), f(offset.y), f(offset.z), 1};
+}
+
 Matrix Camera::view_projection(int width, int height, float near, float far) const
 {
   auto const f = [](double value) { return static_cast<float>(value); };

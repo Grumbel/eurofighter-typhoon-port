@@ -208,6 +208,31 @@ group `_AF_NAME` in the environments, to which all positions are relative:
   center in meters, heading clockwise from north with 65536 for a full turn
 - `HELIPAD` size, heading, x, z
 
+### Aircraft and cockpit
+
+The models of aircraft point forward along z. Parts are moved by animations with
+100 frames, for `typhoon.hmf`: `elevon_li`, `elevon_lo`, `elevon_ri`,
+`elevon_ro` and `foreplanes` (trailing edge down to up), `rudder` (to the right at
+the end), `le_flaps`, `air_brake` and `x_wheels` (gear retracted to down).
+
+`scripts\fx.txt` has a `PLANEFX` entry for each aircraft with the offsets of
+damage trails, contrails, afterburners and the landing light in meters.
+
+`obj\aircraft\cockpit` is the cockpit in meters with the eye of the pilot at the
+origin:
+
+- `hmf\cpt_tst.hmf` is the cockpit itself. The node `X_HORZ` is the ball of the
+  artificial horizon, which the game turns with pitch and roll.
+- The materials `x_cptmfd` (left), `x_cptmfd2` (center) and `x_cptmfd3` (right)
+  are the screens. Their textures only contain dummies, the visible part is
+  about 0.165 to 0.835 in both directions, the rest is the frame with buttons.
+- Each lamp has a material of its own, such as `x_abrake`, `x_aburn` or `x_gup`.
+- `dmf\larm.dmf` and `dmf\rarm.dmf` are the arms. The left one turns around x by
+  0.01 (8 throttle - 4) radians, the right one by 0.01 (2 pitch - 4.1) around x and
+  0.01 (2 (1 - roll) - 14.269) around z, with all controls from 0 to 1.
+- `dmf\d1_1-8.dmf` and `dmf\d2_9-16.dmf` contain nine models each, `d1` to `d9`
+  and `d010` to `d018`. These are the stages of the round engine gauges.
+
 ### Weather and time of day
 
 `scripts\800\` has a set of files for `clear` and `cloudy`:

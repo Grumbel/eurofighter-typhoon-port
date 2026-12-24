@@ -33,6 +33,7 @@ namespace {
   X(PFNGLBINDFRAMEBUFFERPROC, BindFramebuffer) X(PFNGLGENRENDERBUFFERSPROC, GenRenderbuffers) \
   X(PFNGLBINDRENDERBUFFERPROC, BindRenderbuffer) X(PFNGLRENDERBUFFERSTORAGEPROC, RenderbufferStorage) \
   X(PFNGLFRAMEBUFFERRENDERBUFFERPROC, FramebufferRenderbuffer) \
+  X(PFNGLFRAMEBUFFERTEXTURE2DPROC, FramebufferTexture2D) \
   X(PFNGLCHECKFRAMEBUFFERSTATUSPROC, CheckFramebufferStatus)
 
 namespace gl {
@@ -276,7 +277,7 @@ Renderable::Renderable(ModelLoader const& loader, TextureCache& textures, Model 
         for (auto const& submesh : buffer.submeshes) {
           std::string const& name = level.mesh->materials[submesh.material];
           Material const material = loader.material(model.base, name).value_or(Material{});
-          Call call{i, level.mesh.get(), static_cast<GLsizei>(submesh.indices.size()), indices.size(),
+          Call call{normalize_path(name), i, level.mesh.get(), static_cast<GLsizei>(submesh.indices.size()), indices.size(),
                         material.diffuse, {}, {}, Material::Combine::none, {}, material.lit(), material.additive(), false, true};
           call.diffuse[3] = material.alpha();
           call.texture = textures.get(model.base, material.textures.empty() ? "" : material.textures.front());
@@ -457,6 +458,56 @@ void Renderer::draw(Renderable const& renderable, Model const& model, std::vecto
     glDrawElements(GL_TRIANGLES, call.count, GL_UNSIGNED_INT,
                    reinterpret_cast<void const*>(call.offset * sizeof(std::uint32_t)));
   }
+}
+
+Renderer::Screen Renderer::create_screen(Image const& frame)
+{
+  constexpr std::size_t SIZE = Screen::TEXTURE_SIZE;
+  std::vector<std::uint8_t> pixels;
+  pixels.reserve(SIZE * SIZE * 4);
+  for (std::size_t y = 0; y < SIZE; ++y) {
+    for (std::size_t x = 0; x < SIZE; ++x) {
+      bool const inside = std::min(x, y) >= Screen::BORDER && std::max(x, y) < SIZE - Screen::BORDER;
+      std::size_t const source = (y * frame.height / SIZE * frame.width + x * frame.width / SIZE) * 4;
+      for (std::size_t i = 0; i < 4; ++i) { pixels.push_back(i == 3 ? 255 : inside ? 0 : frame.rgba[source + i]); }
+    }
+  }
+  Screen result;
+  glGenTextures(1, &result.texture.id);
+  glBindTexture(GL_TEXTURE_2D, result.texture.id);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, SIZE, SIZE, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+  gl::GenerateMipmap(GL_TEXTURE_2D);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+  GLint previous = 0;
+  glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previous);
+  gl::GenFramebuffers(1, &result.framebuffer);
+  gl::BindFramebuffer(GL_FRAMEBUFFER, result.framebuffer);
+  gl::FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, result.texture.id, 0);
+  bool const complete = gl::CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+  gl::BindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previous));
+  if (!complete) { throw std::runtime_error("cannot render to a texture"); }
+  return result;
+}
+
+void Renderer::draw_screen(Screen const& screen, std::vector<std::array<float, 2>> const& points, Color const& color)
+{
+  GLint previous = 0;
+  glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previous);
+  gl::BindFramebuffer(GL_FRAMEBUFFER, screen.framebuffer);
+  constexpr int OFFSET = Screen::BORDER + Screen::MARGIN, INSIDE = Screen::TEXTURE_SIZE - 2 * Screen::BORDER;
+  glViewport(OFFSET, OFFSET, Screen::SIZE, Screen::SIZE);
+  glScissor(Screen::BORDER, Screen::BORDER, INSIDE, INSIDE);
+  glEnable(GL_SCISSOR_TEST);
+  glEnable(GL_BLEND);
+  glClearColor(0.01f, 0.03f, 0.02f, 1);
+  glClear(GL_COLOR_BUFFER_BIT);
+  draw_lines(points, color, Screen::SIZE, Screen::SIZE);
+  glDisable(GL_SCISSOR_TEST);
+  gl::BindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previous));
+  glBindTexture(GL_TEXTURE_2D, screen.texture.id);
+  gl::GenerateMipmap(GL_TEXTURE_2D);
 }
 
 void Renderer::screenshot(std::string const& filename, int width, int height, std::function<void()> const& function)

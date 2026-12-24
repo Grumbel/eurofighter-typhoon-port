@@ -21,6 +21,14 @@
           runtimeInputs = [ pkgs.wineWow64Packages.stableFull pkgs.coreutils pkgs.findutils pkgs.gnused ];
           text = builtins.readFile ./wine/eurofighter-typhoon-wine.sh;
         };
+
+        reset-gamma = pkgs.runCommandCC "reset-gamma" {
+          buildInputs = [ pkgs.libx11 pkgs.libxxf86vm ];
+          meta.mainProgram = "reset-gamma";
+        } ''
+          mkdir -p $out/bin
+          $CC -std=c11 -O2 -Wall -Wextra -Werror -o $out/bin/reset-gamma ${./tools/reset-gamma.c} -lX11 -lXxf86vm
+        '';
       };
 
       apps.${system}.default = {

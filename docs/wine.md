@@ -21,8 +21,10 @@ The MIDI hang needs nothing but a call to `midiOutGetNumDevs()` to reproduce.
 winmm unloads mmdevapi again, whose `DRV_FREE` then waits forever for the
 `mmdevapi_midi_notify` thread, which is spinning.
 
-If the monitor is dark because of an older version of the launcher, reset it with
-`xrandr --output NAME --gamma 1:1:1`.
+If the monitor is dark because of an older version of the launcher, run
+`nix run .#reset-gamma`. `xrandr --gamma` does not help: Wine sets the ramp
+through XF86VidMode, which the X server stores separately from RandR's gamma, and
+`xrandr` reports a gamma of 1.0 even while the dark ramp is loaded.
 
 ## Input
 

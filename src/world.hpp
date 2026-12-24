@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,30 @@ struct World
     bool ground; ///< lies flat on the terrain: airfields, towns and fields
     float heading; ///< in radians, clockwise when seen from above
   };
+  struct Cloud
+  {
+    std::string mesh; ///< path
+    double x, y, z;
+    float scale; ///< horizontally
+  };
+  using Color = std::array<float, 3>; ///< 0 to 1
+
+  /// Sky, light and clouds, from a .atm file and the files it refers to
+  struct Weather
+  {
+    std::string name;
+    float fog_start = 0, fog_end = 0; ///< distance in meters
+    std::string cover; ///< mesh of a closed layer of clouds, one per tile
+    double cover_height = 0;
+    std::vector<Cloud> clouds; ///< below the cover
+
+    /// Color for each hour of the day, for the light, the fog and the clouds
+    std::array<Color, 24> below; ///< when the camera is below the cover
+    std::array<Color, 24> above;
+
+    /// Color at a time of the day in hours
+    Color color(double hour, bool above_cover) const;
+  };
   struct Place
   {
     std::string name;
@@ -36,6 +61,7 @@ struct World
   std::vector<std::string> environments;
   std::vector<Object> objects;
   std::vector<Place> places;
+  std::vector<Weather> weathers;
 
   /// Path of the mesh, whether it exists or not
   std::string tile_path(int column, int row) const;
@@ -45,6 +71,12 @@ struct World
 
   void parse_world(Bytes data);
   void parse_environment(Bytes data);
+
+  /// Read a .atm file and what it refers to
+  Weather load_weather(Archive const& archive, std::string const& path) const;
+
+private:
+  void load_clouds(Weather& weather, Archive const& archive, std::string const& path) const;
 };
 
 /// Path of a .wld file, which is in BASE\scripts\NAME\.

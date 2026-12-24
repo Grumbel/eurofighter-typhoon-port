@@ -24,7 +24,7 @@ namespace {
   X(PFNGLATTACHSHADERPROC, AttachShader) X(PFNGLLINKPROGRAMPROC, LinkProgram) \
   X(PFNGLGETPROGRAMIVPROC, GetProgramiv) X(PFNGLUSEPROGRAMPROC, UseProgram) \
   X(PFNGLGETUNIFORMLOCATIONPROC, GetUniformLocation) X(PFNGLUNIFORMMATRIX4FVPROC, UniformMatrix4fv) \
-  X(PFNGLUNIFORM4FPROC, Uniform4f) X(PFNGLUNIFORM1IPROC, Uniform1i) \
+  X(PFNGLUNIFORM4FPROC, Uniform4f) X(PFNGLUNIFORM1IPROC, Uniform1i) X(PFNGLUNIFORM1FPROC, Uniform1f) X(PFNGLUNIFORM2FPROC, Uniform2f) X(PFNGLUNIFORM3FPROC, Uniform3f) X(PFNGLACTIVETEXTUREPROC, ActiveTexture) \
   X(PFNGLGENVERTEXARRAYSPROC, GenVertexArrays) X(PFNGLBINDVERTEXARRAYPROC, BindVertexArray) \
   X(PFNGLDELETEVERTEXARRAYSPROC, DeleteVertexArrays) X(PFNGLGENBUFFERSPROC, GenBuffers) \
   X(PFNGLBINDBUFFERPROC, BindBuffer) X(PFNGLBUFFERDATAPROC, BufferData) X(PFNGLDELETEBUFFERSPROC, DeleteBuffers) \
@@ -55,17 +55,21 @@ layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 normal;
 layout(location = 2) in vec4 color;
 layout(location = 3) in vec2 texcoord;
+layout(location = 4) in vec2 texcoord2;
+uniform vec4 scroll;
 uniform mat4 model;
 uniform mat4 view_projection;
 out vec3 v_position;
 out vec3 v_normal;
 out vec4 v_color;
 out vec2 v_texcoord;
+out vec2 v_texcoord2;
 void main()
 {
   v_normal = mat3(model) * normal;
   v_color = color;
-  v_texcoord = texcoord;
+  v_texcoord = texcoord + scroll.xy;
+  v_texcoord2 = texcoord2 + scroll.zw;
   vec4 world = model * vec4(position, 1.0);
   v_position = world.xyz;
   gl_Position = view_projection * world;
@@ -77,25 +81,66 @@ in vec3 v_position;
 in vec3 v_normal;
 in vec4 v_color;
 in vec2 v_texcoord;
+in vec2 v_texcoord2;
 uniform sampler2D image;
+uniform sampler2D image2;
+uniform int combine; // see Material::Combine
 uniform vec4 diffuse;
 uniform vec4 light; // direction, w: 0 to disable lighting
-uniform vec4 fog; // color, w: distance or 0
+uniform vec3 light_color;
+uniform float ambient;
+uniform vec3 fog;
+uniform vec2 fog_range; // no fog if the end is 0
 uniform int additive;
 out vec4 fragment;
 void main()
 {
   vec4 color = texture(image, v_texcoord) * v_color * diffuse;
+  if (combine != 0) {
+    vec3 second = texture(image2, v_texcoord2).rgb;
+    if (combine == 1) { color.rgb += second; }
+    else if (combine == 2) { color.rgb *= second; }
+    else if (combine == 3) { color.rgb *= 2.0 * second; }
+  }
   if (color.a <= 0.004) { discard; }
   if (light.w > 0.0 && dot(v_normal, v_normal) > 0.0) {
     vec3 n = normalize(v_normal);
-    color.rgb *= 0.45 + 0.65 * max(dot(n, light.xyz), 0.0) + 0.1 * n.y;
+    color.rgb *= min(light_color * (ambient + max(dot(n, light.xyz), 0.0)), 1.0);
   }
-  if (fog.w > 0.0) {
-    float visible = exp(-3.0 * pow(length(v_position) / fog.w, 2.0));
-    color.rgb = mix(additive != 0 ? vec3(0.0) : fog.rgb, color.rgb, visible);
+  if (combine == 4) {
+    // Not lit. The factor is measured from the sea in the game, it is not known
+    // where it is stored.
+    color.rgb = mix(color.rgb, texture(image2, v_texcoord2).rgb, 0.2);
+  }
+  if (fog_range.y > 0.0) {
+    float visible = clamp((fog_range.y - length(v_position)) / (fog_range.y - fog_range.x), 0.0, 1.0);
+    color.rgb = mix(additive != 0 ? vec3(0.0) : fog, color.rgb, visible);
   }
   fragment = color;
+}
+)";
+
+constexpr char const* SKY_VERTEX_SHADER = R"(#version 330 core
+uniform mat4 camera;
+uniform vec2 extent;
+out vec3 direction;
+void main()
+{
+  // A triangle that covers the whole screen
+  vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+  direction = p.x * extent.x * camera[0].xyz + p.y * extent.y * camera[1].xyz + camera[2].xyz;
+  gl_Position = vec4(p, 1.0, 1.0);
+}
+)";
+
+constexpr char const* SKY_FRAGMENT_SHADER = R"(#version 330 core
+in vec3 direction;
+uniform vec4 horizon; // w: 1 if the sky is clear
+out vec4 fragment;
+void main()
+{
+  float elevation = degrees(asin(normalize(direction).y));
+  fragment = vec4(mix(horizon.rgb, vec3(0.0, 0.0, 50.0 / 255.0), horizon.w * smoothstep(9.3, 17.0, elevation)), 1.0);
 }
 )";
 
@@ -112,6 +157,18 @@ GLuint compile(GLenum type, char const* source)
     throw std::runtime_error(std::string("cannot compile shader: ") + log.data());
   }
   return shader;
+}
+
+GLuint link(char const* vertex_shader, char const* fragment_shader)
+{
+  GLuint const program = gl::CreateProgram();
+  gl::AttachShader(program, compile(GL_VERTEX_SHADER, vertex_shader));
+  gl::AttachShader(program, compile(GL_FRAGMENT_SHADER, fragment_shader));
+  gl::LinkProgram(program);
+  GLint ok = 0;
+  gl::GetProgramiv(program, GL_LINK_STATUS, &ok);
+  if (!ok) { throw std::runtime_error("cannot link shader program"); }
+  return program;
 }
 
 } // namespace
@@ -204,9 +261,16 @@ Renderable::Renderable(ModelLoader const& loader, TextureCache& textures, Model 
           std::string const& name = level.mesh->materials[submesh.material];
           Material const material = loader.material(model.base, name).value_or(Material{});
           Call call{i, level.mesh.get(), static_cast<GLsizei>(submesh.indices.size()), indices.size(),
-                        material.diffuse, {}, material.lit(), material.additive(), false, true};
+                        material.diffuse, {}, {}, Material::Combine::none, {}, material.lit(), material.additive(), false, true};
           call.diffuse[3] = material.alpha();
           call.texture = textures.get(model.base, material.textures.empty() ? "" : material.textures.front());
+          if (!material.scroll.empty()) { call.scroll = {material.scroll[0][0], material.scroll[0][1], 0, 0}; }
+          if (material.textures.size() > 1 && (buffer.fvf >> 8 & 0xf) > 1) {
+            call.texture2 = textures.get(model.base, material.textures[1]);
+            call.combine = material.combine;
+            call.scroll[2] = material.scroll[1][0];
+            call.scroll[3] = material.scroll[1][1];
+          }
           call.blend = call.additive || call.texture.blend || call.diffuse[3] < 1;
           call.depth_write = !call.blend && !(material.flags & Material::FLAG_NO_DEPTH_WRITE);
           for (std::uint16_t const index : submesh.indices) { indices.push_back(base + index); }
@@ -232,6 +296,7 @@ Renderable::Renderable(ModelLoader const& loader, TextureCache& textures, Model 
   attribute(1, 3, GL_FLOAT, GL_FALSE, offsetof(Vertex, normal));
   attribute(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, offsetof(Vertex, diffuse));
   attribute(3, 2, GL_FLOAT, GL_FALSE, offsetof(Vertex, uv));
+  attribute(4, 2, GL_FLOAT, GL_FALSE, offsetof(Vertex, uv2));
 }
 
 Renderable::~Renderable()
@@ -254,14 +319,10 @@ Renderer::Renderer(char const* title, int width, int height, bool visible)
   SDL_GL_SetSwapInterval(1);
   gl::load();
 
-  m_program = gl::CreateProgram();
-  gl::AttachShader(m_program, compile(GL_VERTEX_SHADER, VERTEX_SHADER));
-  gl::AttachShader(m_program, compile(GL_FRAGMENT_SHADER, FRAGMENT_SHADER));
-  gl::LinkProgram(m_program);
-  GLint ok = 0;
-  gl::GetProgramiv(m_program, GL_LINK_STATUS, &ok);
-  if (!ok) { throw std::runtime_error("cannot link shader program"); }
-  for (std::string const name : {"model", "view_projection", "image", "diffuse", "light", "fog", "additive"}) {
+  m_program = link(VERTEX_SHADER, FRAGMENT_SHADER);
+  m_sky_program = link(SKY_VERTEX_SHADER, SKY_FRAGMENT_SHADER);
+  gl::GenVertexArrays(1, &m_sky_array);
+  for (std::string const name : {"model", "view_projection", "image", "image2", "combine", "scroll", "diffuse", "light", "light_color", "ambient", "fog", "fog_range", "additive"}) {
     m_uniforms[name] = gl::GetUniformLocation(m_program, name.c_str());
   }
 }
@@ -273,11 +334,13 @@ Renderer::~Renderer()
   SDL_Quit();
 }
 
-void Renderer::begin(int width, int height, Matrix const& view_projection, float fog, bool wireframe, bool cull)
+void Renderer::begin(int width, int height, Matrix const& view_projection, Environment const& environment, bool wireframe, bool cull)
 {
+  m_environment = environment;
+  Color const& fog = environment.fog;
   glViewport(0, 0, width, height);
   glDepthMask(GL_TRUE);
-  glClearColor(SKY[0], SKY[1], SKY[2], 1);
+  glClearColor(fog[0], fog[1], fog[2], 1);
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
   glEnable(GL_DEPTH_TEST);
   glEnable(GL_BLEND);
@@ -289,11 +352,34 @@ void Renderer::begin(int width, int height, Matrix const& view_projection, float
   gl::UseProgram(m_program);
   gl::UniformMatrix4fv(m_uniforms["view_projection"], 1, GL_FALSE, view_projection.data());
   gl::Uniform1i(m_uniforms["image"], 0);
-  gl::Uniform4f(m_uniforms["fog"], SKY[0], SKY[1], SKY[2], fog);
+  gl::Uniform1i(m_uniforms["image2"], 1);
+  Color const& light = environment.light;
+  gl::Uniform3f(m_uniforms["light_color"], light[0], light[1], light[2]);
+  gl::Uniform1f(m_uniforms["ambient"], environment.ambient);
+  gl::Uniform3f(m_uniforms["fog"], fog[0], fog[1], fog[2]);
+  gl::Uniform2f(m_uniforms["fog_range"], environment.fog_start, environment.fog_end);
+}
+
+void Renderer::draw_sky(Matrix const& camera, float fov, float aspect, bool clear)
+{
+  float const y = std::tan(fov / 2);
+  glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+  glDisable(GL_DEPTH_TEST);
+  glDisable(GL_CULL_FACE);
+  gl::UseProgram(m_sky_program);
+  gl::UniformMatrix4fv(gl::GetUniformLocation(m_sky_program, "camera"), 1, GL_FALSE, camera.data());
+  gl::Uniform2f(gl::GetUniformLocation(m_sky_program, "extent"), y * aspect, y);
+  gl::Uniform4f(gl::GetUniformLocation(m_sky_program, "horizon"),
+                m_environment.fog[0], m_environment.fog[1], m_environment.fog[2], clear ? 1 : 0);
+  gl::BindVertexArray(m_sky_array);
+  glDrawArrays(GL_TRIANGLES, 0, 3);
+  glEnable(GL_DEPTH_TEST);
+  glEnable(GL_CULL_FACE);
+  gl::UseProgram(m_program);
 }
 
 void Renderer::draw(Renderable const& renderable, Model const& model, std::vector<Matrix> const& nodes,
-                    float distance, bool blended, bool on_ground)
+                    float distance, bool blended, bool on_ground, std::optional<Color> const& tint)
 {
   if (on_ground) { glEnable(GL_POLYGON_OFFSET_FILL); } else { glDisable(GL_POLYGON_OFFSET_FILL); }
   glPolygonOffset(-2, -16);
@@ -301,12 +387,23 @@ void Renderer::draw(Renderable const& renderable, Model const& model, std::vecto
   for (auto const& call : renderable.calls()) {
     if (call.blend != blended || model.mesh(call.node, distance) != call.mesh) { continue; }
     gl::UniformMatrix4fv(m_uniforms["model"], 1, GL_FALSE, nodes[call.node].data());
-    gl::Uniform4f(m_uniforms["diffuse"], call.diffuse[0], call.diffuse[1], call.diffuse[2], call.diffuse[3]);
-    gl::Uniform4f(m_uniforms["light"], 0.37f, 0.74f, -0.56f, call.lit ? 1.0f : 0.0f);
+    Color const color = tint.value_or(Color{call.diffuse[0], call.diffuse[1], call.diffuse[2]});
+    gl::Uniform4f(m_uniforms["diffuse"], color[0], color[1], color[2], call.diffuse[3]);
+    Vec3 const& to_light = m_environment.to_light;
+    gl::Uniform4f(m_uniforms["light"], to_light.x, to_light.y, to_light.z, call.lit && !tint ? 1.0f : 0.0f);
     gl::Uniform1i(m_uniforms["additive"], call.additive ? 1 : 0);
     if (call.additive) { glBlendFunc(GL_ONE, GL_ONE); }
     else { glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); }
     glDepthMask(call.depth_write ? GL_TRUE : GL_FALSE);
+    // Wrapped around to keep the precision
+    auto const scroll = [&](std::size_t i) { return static_cast<float>(std::fmod(m_time * call.scroll[i], 1.0)); };
+    gl::Uniform4f(m_uniforms["scroll"], scroll(0), scroll(1), scroll(2), scroll(3));
+    gl::Uniform1i(m_uniforms["combine"], static_cast<int>(call.combine));
+    if (call.texture2) {
+      gl::ActiveTexture(GL_TEXTURE1);
+      glBindTexture(GL_TEXTURE_2D, call.texture2->id);
+      gl::ActiveTexture(GL_TEXTURE0);
+    }
     glBindTexture(GL_TEXTURE_2D, call.texture.id);
     glDrawElements(GL_TRIANGLES, call.count, GL_UNSIGNED_INT,
                    reinterpret_cast<void const*>(call.offset * sizeof(std::uint32_t)));

@@ -24,7 +24,7 @@ game files.
     nix run .#typhoonview                  # finds the Steam installation itself
     nix run .#typhoonview -- obj/aircraft/tornado/hmf/tornado.hmf
     nix run .#typhoonworld
-    nix run .#typhoonworld -- --place Akureyri
+    nix run .#typhoonworld -- --place Akureyri --time 18:00
     nix run .#typhoondat -- list typhoon.dat '*.hmf'
     nix run .#typhoondat -- extract typhoon.dat -o out --png
     nix run .#typhoondat -- obj typhoon.dat -o out obj/aircraft/typhoon/hmf/typhoon.hmf

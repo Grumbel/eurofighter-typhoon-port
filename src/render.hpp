@@ -10,6 +10,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -62,6 +63,9 @@ public:
     std::size_t offset;
     std::array<float, 4> diffuse;
     Texture texture;
+    std::optional<Texture> texture2; ///< with its own texture coordinates
+    Material::Combine combine;
+    std::array<float, 4> scroll; ///< per second, for both textures
     bool lit;
     bool additive;
     bool blend;
@@ -86,7 +90,16 @@ private:
 class Renderer
 {
 public:
-  static constexpr std::array<float, 3> SKY{0.42f, 0.52f, 0.62f};
+  using Color = std::array<float, 3>;
+
+  struct Environment
+  {
+    Color light{1, 1, 1}; ///< white is neutral
+    Vec3 to_light{0.37f, 0.74f, -0.56f};
+    float ambient = 0.45f;
+    Color fog{0.42f, 0.52f, 0.62f}; ///< also the background
+    float fog_start = 0, fog_end = 0; ///< distances, no fog if the end is 0
+  };
 
   Renderer(char const* title, int width, int height, bool visible);
   ~Renderer();
@@ -95,15 +108,24 @@ public:
 
   SDL_Window* window() const { return m_window; }
 
-  /// Clear the screen, fog is the distance in which nothing is visible any
-  /// more, 0 for none
-  void begin(int width, int height, Matrix const& view_projection, float fog, bool wireframe, bool cull);
+  /// Time in seconds, for moving textures
+  void set_time(double seconds) { m_time = seconds; }
+
+  /// Fill the background with a sky that is as in the horizon mesh of the
+  /// game, but reaches everywhere. Call it after begin(). The rows of the
+  /// matrix are the directions right, up and forward of the camera.
+  /// Everything has the color of the fog if it is not clear.
+  void draw_sky(Matrix const& camera, float fov, float aspect, bool clear);
+
+  /// Clear the screen
+  void begin(int width, int height, Matrix const& view_projection, Environment const& environment, bool wireframe, bool cull);
 
   /// Draw either the opaque or the blended parts. The matrices of the nodes
   /// are relative to the camera if there is fog. Use on_ground for flat things
-  /// that would otherwise fight with the terrain below them.
+  /// that would otherwise fight with the terrain below them. A tint replaces
+  /// both the color of the material and the light.
   void draw(Renderable const& renderable, Model const& model, std::vector<Matrix> const& nodes,
-            float distance, bool blended, bool on_ground = false);
+            float distance, bool blended, bool on_ground = false, std::optional<Color> const& tint = {});
 
   /// Call the function with a hidden framebuffer and write the result as PNG
   void screenshot(std::string const& filename, int width, int height, std::function<void()> const& function);
@@ -112,6 +134,10 @@ private:
   SDL_Window* m_window = nullptr;
   SDL_GLContext m_context = nullptr;
   GLuint m_program = 0;
+  GLuint m_sky_program = 0;
+  GLuint m_sky_array = 0;
+  double m_time = 0;
+  Environment m_environment;
   std::map<std::string, GLint> m_uniforms;
 };
 

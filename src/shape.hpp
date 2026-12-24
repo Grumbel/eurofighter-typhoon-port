@@ -65,6 +65,11 @@ struct Material
   std::uint32_t flags = 0;
   std::vector<std::string> textures; ///< one per texture stage, without path
 
+  /// How a second texture is combined with the first one
+  enum class Combine { none, add, modulate, modulate2x, blend };
+  Combine combine = Combine::none;
+  std::vector<std::array<float, 2>> scroll; ///< movement of each texture
+
   static constexpr std::uint32_t FLAG_UNLIT = 0x4;
   static constexpr std::uint32_t FLAG_NO_FOG = 0x10;
   static constexpr std::uint32_t FLAG_ADDITIVE = 0x20; ///< add to the background

@@ -39,6 +39,10 @@ mission roster, take-off and flight from the cockpit. Tested in a virtual
 display with software rendering and muted sound. Not tested yet: `--fullscreen`,
 audible sound, performance on a real GPU, multiplayer.
 
+If left alone after the start, the game shows a demo mode that flies through the world.
+It needs no player or menus, which makes it a good reference to compare the port
+with: run it in Xvfb with `--data-dir` set to a temporary directory.
+
 ## Command line switches of typhoon.exe
 
 Found in the executable; pass them after `--`. Only those with a description

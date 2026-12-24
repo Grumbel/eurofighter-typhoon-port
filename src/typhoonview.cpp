@@ -210,7 +210,7 @@ private:
     Matrix const view_projection = translate * rotate *
       perspective(SDL_PI_F / 4, aspect, std::max(distance - 1.5f * m_radius, distance * 0.01f), distance + 1.5f * m_radius);
 
-    m_renderer.begin(width, height, view_projection, 0, m_wireframe, m_cull);
+    m_renderer.begin(width, height, view_projection, {}, m_wireframe, m_cull);
 
     std::vector<Matrix> matrices;
     Animation const* animation = m_animation < 0 ? nullptr : &m_animations[static_cast<std::size_t>(m_animation)];

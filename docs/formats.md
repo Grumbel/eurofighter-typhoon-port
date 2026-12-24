@@ -133,6 +133,24 @@ The game looks for the texture as `textures\NAME.dds`, `NAME_AB.dds` and
 gradual alpha, `_AT` files are all DXT1 with on/off alpha. The names presumably
 stand for alpha blend and alpha test.
 
+Texture stages (section 4), offsets within the 72 bytes:
+
+| Offset | Type | Meaning |
+| --- | --- | --- |
+| 0x00 | u32 | Flags, see below |
+| 0x04 | u32 | Bit 0: offset, scale and movement are valid, otherwise they are garbage |
+| 0x08 | 2 f32 | Offset |
+| 0x10 | 2 f32 | Scale |
+| 0x18 | 2 f32 | Movement of the texture coordinates, taken to be per second |
+| 0x20 | 2 f32 | Meaning open |
+| 0x28 | char[16] | Name of the texture |
+
+Flags: 0x8 repeat instead of clamp, 0x80 mipmaps, and for the second stage how it
+is combined with the first: 0x100 add, 0x400 multiply, 0x800 blend by a constant
+factor (the second texture is not lit), 0x1000 multiply by two. Only two materials
+have a second stage: the sea (`seal_m`, blend) and `x_chrhor2` in the cockpit. The
+factor of the sea is about 0.2, measured in the game; where it is stored is open.
+
 ## Text formats: .dmf, .hmf, .ani
 
 - **DMF**: `LOD mesh.bmf distance`, each mesh is used from that distance on.
@@ -178,6 +196,32 @@ the 260 tiles listed in `burnt.dat` (u32 each).
 DEM: u32 sample type (0 u8, 1 u16), u32 width, u32 height, f32 cell width, f32
 cell height, the reciprocals of both, samples. The value -2 (0xfe, 0xfffe) seems
 to mark missing data (open).
+
+### Weather and time of day
+
+`scripts\800\` has a set of files for `clear` and `cloudy`:
+
+- `.atm`: `FOG_RANGE` start,end in meters (linear), `CLOUDTILE` mesh, height and
+  thickness in feet for a closed cover with one mesh per tile, `CLOUDDEF` with the
+  name of a `.cld`. The keywords `SKY_*` are not known to the game, and
+  `FOG_COLOUR` is overridden by the color of the hour.
+- `.cld`: clouds below the cover. `CLOUDMAP` and `HEIGHTMAP` are images with one
+  pixel per tile, first the upper and then the lower layer. The color in the map
+  selects a `CLOUD`, black is none; a step of gray in the height map is 100 feet.
+  The meshes are scaled by 3 (first layer) and 5 (second layer) horizontally.
+- `NAME_bot.raw`, `NAME_top.raw`, with the name from `CLOUDTOD`: 24 RGB colors, one
+  for each hour and interpolated in between, for a camera below or above the cover.
+  The same color is used for the fog, the clouds and the sun.
+- `.lts`: lights. The color and direction of the sun are overridden: its elevation
+  is always 30 degrees, and it goes around once a day, being in the south at noon.
+  The ambient light is a quarter of the color of the sun.
+- `.sun`: sun, moon and lens flares, not used by the viewer yet.
+
+The sky is `horz.fvf`, half a dome with vertex colors: gray up to 9 degrees above
+the horizon and dark blue from 17 degrees. Below the cover the sky has just the color
+of the fog. This was compared with the demo mode of the original game: the sky there is
+exactly the color of `clear_cld_bot.raw` for 8:00. The view from above the cover was
+not compared.
 
 ## Comparison with EF2000
 

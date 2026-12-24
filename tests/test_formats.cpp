@@ -189,6 +189,32 @@ int main()
   CHECK(std::abs(world.objects[0].heading - 1.5708f) < 0.001f);
   CHECK(throws([] { World().parse_environment(bytes("ADDOBJ HUT.HMF SCALE\n")); }));
 
+  // Two pixels: nothing and a cloud, stored from the bottom to the top
+  auto const make_bmp = [](std::uint32_t upper, std::uint32_t lower) {
+    Writer bmp;
+    bmp.str("BM", 10).put<std::uint32_t>(54).put<std::uint32_t>(40).put<std::uint32_t>(1).put<std::uint32_t>(2);
+    bmp.put<std::uint16_t>(1).put<std::uint16_t>(24).pad(54);
+    bmp.put(lower).put(upper);
+    return bmp.data;
+  };
+  std::string colors(72, '\0');
+  colors[3 * 23] = '\xff';
+  Archive const cloud_archive(make_archive({
+    {"w\\a.atm", text("FOG_RANGE  12000,39000\nSKY_TOP_VRT_LO 0,0,50\nCLOUDTILE c.bmf 10000.0 8000.0 //x\nCLOUDDEF a.cld\n")},
+    {"w\\a.cld", text("CLOUDMAP m.bmp\nHEIGHTMAP h.bmp\nCLOUD puff.bmf 0 0 255\nCLOUDTOD tod\n")},
+    {"w\\m.bmp", make_bmp(0x0000ff, 0)},
+    {"w\\h.bmp", make_bmp(0x0a0a0a, 0)},
+    {"w\\tod_bot.raw", text(colors)},
+  }));
+  World::Weather const weather = world.load_weather(cloud_archive, "w/a.atm");
+  CHECK(weather.name == "a" && weather.fog_start == 12000 && weather.fog_end == 39000);
+  CHECK(weather.cover == "worlds\\x\\bmf\\c.fvf" && std::abs(weather.cover_height - 3048) < 0.01);
+  CHECK(weather.clouds.size() == 1);
+  CHECK(weather.clouds.at(0).mesh == "worlds\\x\\bmf\\puff.fvf" && weather.clouds.at(0).scale == 3);
+  CHECK(weather.clouds.at(0).z == 12000 && std::abs(weather.clouds.at(0).y - 304.8) < 0.01);
+  CHECK(weather.color(23, false)[0] == 1 && weather.color(23.5, false)[0] == 0.5f && weather.color(-0.5, false)[0] == 0.5f);
+  CHECK(weather.color(12, false)[0] == 0 && weather.color(12, true)[0] == 1);
+
   if (failures == 0) { std::cout << "all tests passed\n"; }
   return failures == 0 ? 0 : 1;
 }

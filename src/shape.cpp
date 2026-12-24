@@ -169,7 +169,19 @@ Material parse_material(Bytes data)
     } else if (id == 4) {
       for (std::size_t stage = 0; stage + 72 <= size; stage += 72) {
         std::string name = in.str(offset + stage + 0x28, 16);
-        if (!name.empty()) { material.textures.push_back(std::move(name)); }
+        if (name.empty()) { continue; }
+        std::uint32_t const flags = in.u32(offset + stage);
+        bool const scrolls = (in.u32(offset + stage + 4) & 1) != 0;
+        if (!material.textures.empty() && material.combine == Material::Combine::none) {
+          if (flags & 0x100) { material.combine = Material::Combine::add; }
+          else if (flags & 0x800) { material.combine = Material::Combine::blend; }
+          else if (flags & 0x1000) { material.combine = Material::Combine::modulate2x; }
+          else if (flags & 0x400) { material.combine = Material::Combine::modulate; }
+        }
+        material.textures.push_back(std::move(name));
+        // V counts from the bottom of the image
+        if (scrolls) { material.scroll.push_back({in.f32(offset + stage + 0x18), -in.f32(offset + stage + 0x1c)}); }
+        else { material.scroll.push_back({0, 0}); }
       }
     }
   }

@@ -29,6 +29,14 @@ struct World
     double x, y, z;
     float scale; ///< horizontally
   };
+  struct Runway
+  {
+    std::string airfield;
+    double x, z; ///< center
+    double length, width;
+    double heading; ///< in radians, clockwise from north
+  };
+
   using Color = std::array<float, 3>; ///< 0 to 1
 
   /// Sky, light and clouds, from a .atm file and the files it refers to
@@ -62,6 +70,7 @@ struct World
   std::vector<Object> objects;
   std::vector<Place> places;
   std::vector<Weather> weathers;
+  std::vector<Runway> runways;
 
   /// Path of the mesh, whether it exists or not
   std::string tile_path(int column, int row) const;
@@ -71,6 +80,9 @@ struct World
 
   void parse_world(Bytes data);
   void parse_environment(Bytes data);
+
+  /// campaign\airbase.dat, needs the places from the environments
+  void parse_airbases(Bytes data);
 
   /// Read a .atm file and what it refers to
   Weather load_weather(Archive const& archive, std::string const& path) const;

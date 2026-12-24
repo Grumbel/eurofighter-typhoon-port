@@ -127,6 +127,13 @@ public:
   void draw(Renderable const& renderable, Model const& model, std::vector<Matrix> const& nodes,
             float distance, bool blended, bool on_ground = false, std::optional<Color> const& tint = {});
 
+  /// Everything after this is in front of what was drawn before, with another
+  /// projection
+  void begin_foreground(Matrix const& view_projection);
+
+  /// Pairs of points in pixels from the top left, on top of everything
+  void draw_lines(std::vector<std::array<float, 2>> const& points, Color const& color, int width, int height);
+
   /// Call the function with a hidden framebuffer and write the result as PNG
   void screenshot(std::string const& filename, int width, int height, std::function<void()> const& function);
 
@@ -136,6 +143,9 @@ private:
   GLuint m_program = 0;
   GLuint m_sky_program = 0;
   GLuint m_sky_array = 0;
+  GLuint m_line_program = 0;
+  GLuint m_line_array = 0;
+  GLuint m_line_buffer = 0;
   double m_time = 0;
   Environment m_environment;
   std::map<std::string, GLint> m_uniforms;

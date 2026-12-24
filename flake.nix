@@ -22,7 +22,8 @@
           text = builtins.readFile ./wine/eurofighter-typhoon-wine.sh;
         };
 
-        # typhoondat (extractor), typhoonview (models) and typhoonworld (terrain)
+        # typhoondat (extractor), typhoonview (models), typhoonworld (terrain) and
+        # typhoonfly (the start of the port)
         typhoon-tools = pkgs.stdenv.mkDerivation {
           pname = "typhoon-tools";
           version = "0.1.0";
@@ -64,6 +65,11 @@
           type = "app";
           program = "${self.packages.${system}.typhoon-tools}/bin/typhoonworld";
           meta.description = "Fly over the game's terrain";
+        };
+        typhoonfly = {
+          type = "app";
+          program = "${self.packages.${system}.typhoon-tools}/bin/typhoonfly";
+          meta.description = "Fly the Typhoon in the game's world";
         };
       };
 

@@ -144,6 +144,22 @@ void main()
 }
 )";
 
+constexpr char const* LINE_VERTEX_SHADER = R"(#version 330 core
+layout(location = 0) in vec2 position;
+uniform vec4 screen; // offset, 1 / size
+void main()
+{
+  vec2 p = (position + screen.xy) * screen.zw * 2.0 - 1.0;
+  gl_Position = vec4(p.x, -p.y, 0.0, 1.0);
+}
+)";
+
+constexpr char const* LINE_FRAGMENT_SHADER = R"(#version 330 core
+uniform vec4 color;
+out vec4 fragment;
+void main() { fragment = color; }
+)";
+
 GLuint compile(GLenum type, char const* source)
 {
   GLuint const shader = gl::CreateShader(type);
@@ -322,6 +338,9 @@ Renderer::Renderer(char const* title, int width, int height, bool visible)
   m_program = link(VERTEX_SHADER, FRAGMENT_SHADER);
   m_sky_program = link(SKY_VERTEX_SHADER, SKY_FRAGMENT_SHADER);
   gl::GenVertexArrays(1, &m_sky_array);
+  m_line_program = link(LINE_VERTEX_SHADER, LINE_FRAGMENT_SHADER);
+  gl::GenVertexArrays(1, &m_line_array);
+  gl::GenBuffers(1, &m_line_buffer);
   for (std::string const name : {"model", "view_projection", "image", "image2", "combine", "scroll", "diffuse", "light", "light_color", "ambient", "fog", "fog_range", "additive"}) {
     m_uniforms[name] = gl::GetUniformLocation(m_program, name.c_str());
   }
@@ -375,6 +394,36 @@ void Renderer::draw_sky(Matrix const& camera, float fov, float aspect, bool clea
   glDrawArrays(GL_TRIANGLES, 0, 3);
   glEnable(GL_DEPTH_TEST);
   glEnable(GL_CULL_FACE);
+  gl::UseProgram(m_program);
+}
+
+void Renderer::begin_foreground(Matrix const& view_projection)
+{
+  glDepthMask(GL_TRUE);
+  glClear(GL_DEPTH_BUFFER_BIT);
+  gl::UniformMatrix4fv(m_uniforms["view_projection"], 1, GL_FALSE, view_projection.data());
+}
+
+void Renderer::draw_lines(std::vector<std::array<float, 2>> const& points, Color const& color, int width, int height)
+{
+  glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+  glDisable(GL_DEPTH_TEST);
+  gl::UseProgram(m_line_program);
+  gl::BindVertexArray(m_line_array);
+  gl::BindBuffer(GL_ARRAY_BUFFER, m_line_buffer);
+  gl::BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(points.size() * sizeof(points[0])), points.data(), GL_STREAM_DRAW);
+  gl::EnableVertexAttribArray(0);
+  gl::VertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  // A dark shadow keeps the lines visible in front of clouds. Lines that are
+  // wider than a pixel are optional in OpenGL, so draw them twice.
+  std::array<std::array<float, 3>, 4> const passes{{{1.5f, 1.5f, 0}, {2.5f, 2.5f, 0}, {0.5f, 0.5f, 1}, {1.5f, 0.5f, 1}}};
+  for (auto const& [x, y, bright] : passes) {
+    gl::Uniform4f(gl::GetUniformLocation(m_line_program, "screen"), x, y, 1 / static_cast<float>(width), 1 / static_cast<float>(height));
+    gl::Uniform4f(gl::GetUniformLocation(m_line_program, "color"), color[0] * bright, color[1] * bright, color[2] * bright, bright > 0 ? 1.0f : 0.5f);
+    glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(points.size()));
+  }
+  glEnable(GL_DEPTH_TEST);
   gl::UseProgram(m_program);
 }
 

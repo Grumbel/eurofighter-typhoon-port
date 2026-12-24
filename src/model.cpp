@@ -4,6 +4,7 @@
 #include "model.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <set>
 #include <stdexcept>
 
@@ -83,6 +84,20 @@ std::vector<NodeTransform> pose(Model const& model, Animation const* animation, 
     result.push_back(local);
   }
   return result;
+}
+
+void apply(Model& model, Animation const& animation, double position)
+{
+  for (auto const& track : animation.tracks) {
+    if (track.frames.empty()) { continue; }
+    for (auto& node : model.nodes) {
+      if (normalize_path(track.node) != normalize_path(node.name)) { continue; }
+      double const frame = std::clamp(position, 0.0, 1.0) * static_cast<double>(track.frames.size() - 1);
+      auto const& key = track.frames[static_cast<std::size_t>(std::lround(frame))];
+      node.rotation = key.rotation;
+      node.translation = key.translation;
+    }
+  }
 }
 
 ModelLoader::ModelLoader(Archive const& archive) :

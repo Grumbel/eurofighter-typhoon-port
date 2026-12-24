@@ -197,6 +197,17 @@ DEM: u32 sample type (0 u8, 1 u16), u32 width, u32 height, f32 cell width, f32
 cell height, the reciprocals of both, samples. The value -2 (0xfe, 0xfffe) seems
 to mark missing data (open).
 
+### Airfields
+
+`campaign\airbase.dat` describes 39 airfields. `AIRBASE_TYPE` is the name of the
+group `_AF_NAME` in the environments, to which all positions are relative:
+
+- `AIRBASE_NODE` type, size, heading, x, z, number of connections, connections: a
+  graph for taxiing with `RUNEND`, `RUNWAY`, `TAXI` and `APRON`
+- `RUNWAY` x, z, length, width, heading, number of nodes, nodes: position of the
+  center in meters, heading clockwise from north with 65536 for a full turn
+- `HELIPAD` size, heading, x, z
+
 ### Weather and time of day
 
 `scripts\800\` has a set of files for `clear` and `cloudy`:

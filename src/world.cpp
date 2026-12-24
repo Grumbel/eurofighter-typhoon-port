@@ -104,6 +104,23 @@ void World::parse_environment(Bytes data)
   });
 }
 
+void World::parse_airbases(Bytes data)
+{
+  // AIRBASE_TYPE name
+  // RUNWAY x z length width heading connections...
+  Place const* place = nullptr;
+  for_each_line(data, [&](std::vector<std::string> const& tokens) {
+    if (tokens[0] == "AIRBASE_TYPE" && tokens.size() > 1) {
+      std::string const name = normalize_path("_AF_" + tokens[1]);
+      auto const it = std::find_if(places.begin(), places.end(), [&](auto const& p) { return normalize_path(p.name) == name; });
+      place = it == places.end() ? nullptr : &*it;
+    } else if (tokens[0] == "RUNWAY" && place) {
+      runways.push_back({place->name.substr(4), place->x + number(tokens, 1), place->z + number(tokens, 2),
+                         number(tokens, 3), number(tokens, 4), number(tokens, 5) * 2 * std::numbers::pi / 65536});
+    }
+  });
+}
+
 World::Color World::Weather::color(double hour, bool above_cover) const
 {
   auto const& table = above_cover ? above : below;
@@ -210,6 +227,7 @@ World load_world(Archive const& archive, std::string const& path)
     if (!environment) { throw std::runtime_error("environment not found: " + name); }
     world.parse_environment(*environment);
   }
+  if (auto const airbases = archive.read("campaign\\airbase.dat")) { world.parse_airbases(*airbases); }
   for (std::string const name : {"clear", "cloudy"}) {
     std::string const weather = file.substr(0, file.rfind('\\') + 1) + name + ".atm";
     if (archive.find(weather)) { world.weathers.push_back(world.load_weather(archive, weather)); }

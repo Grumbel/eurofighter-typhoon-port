@@ -57,6 +57,10 @@ struct NodeTransform
 /// World transform of all nodes. Frame counts from zero, animation may be null.
 std::vector<NodeTransform> pose(Model const& model, Animation const* animation, std::size_t frame);
 
+/// Move the nodes of the model to a position between the start (0) and the end
+/// (1) of the animation. Animations of different nodes can be combined.
+void apply(Model& model, Animation const& animation, double position);
+
 class ModelLoader
 {
 public:

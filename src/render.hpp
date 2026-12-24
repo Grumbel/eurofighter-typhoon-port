@@ -46,7 +46,12 @@ public:
 
   Texture get(std::string const& base, std::string const& name);
 
+  /// From a PNG or BMP file
+  Texture get_file(std::string const& filename);
+
 private:
+  Texture add(std::string const& key, Image const& image);
+
   ModelLoader const& m_loader;
   std::map<std::string, Texture> m_textures;
 };
@@ -141,6 +146,19 @@ public:
   void draw(Renderable const& renderable, Model const& model, std::vector<Matrix> const& nodes,
             float distance, bool blended, bool on_ground = false, std::optional<Color> const& tint = {});
 
+  /// A soft disc that faces the camera or, if both ends differ, a soft streak
+  struct Glow
+  {
+    Vec3 from, to; ///< relative to the camera
+    float radius;
+    std::array<float, 4> color;
+    bool light; ///< adds to the background instead of covering it
+    float cloud = 0; ///< other than 0 for uneven edges, each number gives another shape
+  };
+
+  /// In the given order. Without depth they are in front of everything.
+  void draw_glows(std::vector<Glow> const& glows, Matrix const& view_projection, Vec3 const& right, Vec3 const& up, bool depth);
+
   /// Everything after this is in front of what was drawn before, with another
   /// projection
   void begin_foreground(Matrix const& view_projection);
@@ -166,6 +184,8 @@ private:
   GLuint m_line_program = 0;
   GLuint m_line_array = 0;
   GLuint m_line_buffer = 0;
+  GLuint m_glow_program = 0;
+  GLuint m_glow_array = 0;
   double m_time = 0;
   Environment m_environment;
   std::map<std::string, GLint> m_uniforms;

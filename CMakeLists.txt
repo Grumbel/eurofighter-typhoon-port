@@ -18,17 +18,18 @@ find_package(OpenGL REQUIRED)
 find_package(SDL3 REQUIRED)
 
 add_library(typhoon STATIC
-  src/archive.cpp src/flight.cpp src/image.cpp src/model.cpp src/names.cpp src/shape.cpp src/traffic.cpp
-  src/world.cpp)
+  src/archive.cpp src/flight.cpp src/image.cpp src/model.cpp src/monster.cpp src/names.cpp src/obj.cpp src/shape.cpp src/traffic.cpp
+  src/weapons.cpp src/world.cpp)
 target_include_directories(typhoon PUBLIC src)
 target_link_libraries(typhoon PRIVATE OpenMP::OpenMP_CXX)
 target_compile_definitions(typhoon PUBLIC
-  TYPHOON_NAMES="${CMAKE_INSTALL_FULL_DATADIR}/eurofighter-typhoon/typhoon.paths")
+  TYPHOON_NAMES="${CMAKE_INSTALL_FULL_DATADIR}/eurofighter-typhoon/typhoon.paths"
+  TYPHOON_MODELS="${CMAKE_INSTALL_FULL_DATADIR}/eurofighter-typhoon/models")
 
 add_executable(typhoondat src/typhoondat.cpp)
 target_link_libraries(typhoondat PRIVATE typhoon)
 
-add_library(render STATIC src/cockpit.cpp src/lines.cpp src/render.cpp src/scene.cpp)
+add_library(render STATIC src/cockpit.cpp src/effects.cpp src/lines.cpp src/render.cpp src/scene.cpp)
 target_link_libraries(render PUBLIC typhoon SDL3::SDL3 OpenGL::GL)
 
 add_executable(typhoonview src/typhoonview.cpp)
@@ -50,7 +51,11 @@ if(BUILD_TESTING)
   add_executable(test_traffic tests/test_traffic.cpp)
   target_link_libraries(test_traffic PRIVATE typhoon)
   add_test(NAME traffic COMMAND test_traffic)
+  add_executable(test_combat tests/test_combat.cpp)
+  target_link_libraries(test_combat PRIVATE typhoon)
+  add_test(NAME combat COMMAND test_combat)
 endif()
 
 install(TARGETS typhoondat typhoonview typhoonworld typhoonfly)
+install(DIRECTORY data/models DESTINATION ${CMAKE_INSTALL_DATADIR}/eurofighter-typhoon)
 install(FILES data/typhoon.paths DESTINATION ${CMAKE_INSTALL_DATADIR}/eurofighter-typhoon)

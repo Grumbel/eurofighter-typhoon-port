@@ -216,12 +216,14 @@ void Scene::draw(Camera const& camera, int width, int height)
     }
   }
   for (auto const& mover : movers) {
-    if (length(mover.position - camera.position) >= NEAR) { add(instances, camera, mover.shape, mover.position, mover.attitude, false); }
+    if (mover.standing || length(mover.position - camera.position) >= NEAR) { add(instances, camera, mover.shape, mover.position, mover.attitude, false); }
   }
   std::sort(instances.begin(), instances.end(), [](auto const& a, auto const& b) { return a.distance < b.distance; });
 
   double const above = camera.position.y - ground(camera.position.x, camera.position.z).height;
   float const near = static_cast<float>(std::clamp(above * 0.1, 1.0, 100.0));
+  m_near = near;
+  m_view_projection = camera.view_projection(width, height, near, range * 1.5f);
   // The sun goes around once a day and is always at the same elevation
   float const heading = static_cast<float>(hour / 24 - 0.5) * 2 * SDL_PI_F;
   float const elevation = SDL_PI_F / 6;
@@ -234,7 +236,7 @@ void Scene::draw(Camera const& camera, int width, int height)
   environment.fog = m_color;
   environment.fog_start = range * current.fog_start / current.fog_end;
   environment.fog_end = range;
-  m_renderer.begin(width, height, camera.view_projection(width, height, near, range * 1.5f), environment, wireframe, true);
+  m_renderer.begin(width, height, m_view_projection, environment, wireframe, true);
   Matrix const directions{
     static_cast<float>(camera.right.x), static_cast<float>(camera.right.y), static_cast<float>(camera.right.z), 0,
     static_cast<float>(camera.up.x), static_cast<float>(camera.up.y), static_cast<float>(camera.up.z), 0,
@@ -252,7 +254,7 @@ void Scene::draw_near(Camera const& camera, int width, int height)
 {
   std::vector<Instance> instances;
   for (auto const& mover : movers) {
-    if (length(mover.position - camera.position) < NEAR) { add(instances, camera, mover.shape, mover.position, mover.attitude, false); }
+    if (!mover.standing && length(mover.position - camera.position) < NEAR) { add(instances, camera, mover.shape, mover.position, mover.attitude, false); }
   }
   if (instances.empty()) { return; }
   m_renderer.begin_foreground(camera.view_projection(width, height, 1, static_cast<float>(NEAR) * 1.2f));

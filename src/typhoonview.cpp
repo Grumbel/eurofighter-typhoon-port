@@ -13,6 +13,7 @@
 
 #include "archive.hpp"
 #include "model.hpp"
+#include "obj.hpp"
 #include "render.hpp"
 
 using namespace typhoon;
@@ -48,7 +49,7 @@ public:
     }
     if (m_paths.empty()) { throw std::runtime_error("no models found, is the list of names missing?"); }
 
-    load(options.path.empty() ? "obj\\aircraft\\typhoon\\hmf\\typhoon.hmf" : normalize_path(options.path));
+    load(options.path.empty() ? "obj\\aircraft\\typhoon\\hmf\\typhoon.hmf" : options.path.ends_with(".obj") ? options.path : normalize_path(options.path));
     m_distance = options.distance;
     if (!options.animation.empty()) {
       auto const it = std::find_if(m_animations.begin(), m_animations.end(), [&](auto const& a) { return a.name == options.animation; });
@@ -87,7 +88,7 @@ public:
 private:
   void load(std::string const& path)
   {
-    Model model = m_loader.load(path);
+    Model model = path.ends_with(".obj") ? load_obj(path) : m_loader.load(path);
     m_renderable.reset();
     m_model = std::move(model);
     m_textures = std::make_unique<TextureCache>(m_loader);
@@ -250,7 +251,7 @@ void usage()
   std::cout <<
     "Usage: typhoonview [OPTION]... [PATH]\n"
     "\n"
-    "Show a .hmf, .dmf or .fvf model from typhoon.dat, use 'typhoondat list' to\n"
+    "Show a .hmf, .dmf or .fvf model from typhoon.dat or an .obj file, use 'typhoondat list' to\n"
     "find out about their paths.\n"
     "\n"
     "  --archive FILE       typhoon.dat (default: search Steam libraries)\n"

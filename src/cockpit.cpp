@@ -44,7 +44,7 @@ Matrix rotation_z(double angle)
 }
 
 /// The aircraft in the middle, its heading is up
-Lines draw_map(World const& world, Aircraft const& aircraft, Traffic const& traffic)
+Lines draw_map(World const& world, Aircraft const& aircraft, Traffic const& traffic, std::optional<Vector> const& monster)
 {
   Lines lines;
   double const heading = aircraft.attitude().heading();
@@ -68,6 +68,7 @@ Lines draw_map(World const& world, Aircraft const& aircraft, Traffic const& traf
 
   // Friends are circles, enemies are triangles, both with their direction
   for (auto const& plane : traffic.planes()) {
+    if (plane.state == Traffic::Plane::State::gone) { continue; }
     if (std::hypot(plane.position.x - aircraft.position().x, plane.position.z - aircraft.position().z) > MAP_RANGE * 0.95) { continue; }
     auto const [x, y] = project(plane.position.x, plane.position.z);
     float const size = TEXT * 0.3f;
@@ -80,6 +81,13 @@ Lines draw_map(World const& world, Aircraft const& aircraft, Traffic const& traf
     }
     double const direction = plane.heading - heading;
     lines.line({x, y}, {x + f(std::sin(direction)) * TEXT, y - f(std::cos(direction)) * TEXT});
+  }
+
+  if (monster && std::hypot(monster->x - aircraft.position().x, monster->z - aircraft.position().z) < MAP_RANGE * 0.95) {
+    auto const [x, y] = project(monster->x, monster->z);
+    float const size = TEXT * 0.4f;
+    lines.line({x - size, y - size}, {x + size, y + size});
+    lines.line({x - size, y + size}, {x + size, y - size});
   }
 
   World::Runway const* nearest = nullptr;
@@ -193,9 +201,9 @@ Cockpit::Cockpit(Scene& scene, Renderer& renderer) :
   }
 }
 
-void Cockpit::draw_screens(Aircraft const& aircraft, Controls const& controls, Traffic const& traffic)
+void Cockpit::draw_screens(Aircraft const& aircraft, Controls const& controls, Traffic const& traffic, std::optional<Vector> const& monster)
 {
-  m_renderer.draw_screen(m_screens[0], draw_map(m_scene.world(), aircraft, traffic).points(), GREEN);
+  m_renderer.draw_screen(m_screens[0], draw_map(m_scene.world(), aircraft, traffic, monster).points(), GREEN);
   m_renderer.draw_screen(m_screens[1], draw_systems(aircraft, controls).points(), GREEN);
   m_renderer.draw_screen(m_screens[2], draw_attitude(aircraft).points(), GREEN);
 }

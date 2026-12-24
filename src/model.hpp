@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -15,7 +16,7 @@
 
 namespace typhoon {
 
-/// A model with everything it refers to, except for materials
+/// A model with everything it refers to, except for the materials of the game
 struct Model
 {
   struct Level
@@ -37,6 +38,9 @@ struct Model
   float scale = 1; ///< from the units of translations to those of meshes
   std::vector<Node> nodes;
   std::vector<std::string> missing; ///< files that could not be loaded
+
+  /// Only for models that are not from the game, their textures are paths of files
+  std::map<std::string, Material> materials;
 
   /// All distances at which some part changes, starting with 0
   std::vector<float> distances() const;

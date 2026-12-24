@@ -246,6 +246,10 @@ tables in `campaign\` are used by `typhoonfly`:
 - `callsign.txt` has the callsigns of each aircraft for the USA and Europe, Russia,
   China and Arabia, `NONE` if that side does not have it.
 
+- `cfg\weapons\*.txt` are loadouts: `PYLON` number, weapon. The `.pak` file of an
+  aircraft tells which one is for which kind of mission. `typhoonfly` always has
+  the missiles of `typhoona2a.txt`.
+
 Others are `baseman.txt` (how often airfields start missions), `sector.txt` (areas
 of the front) and `stratval.txt` (value of targets). The highest point of the
 terrain is at 3315 m.

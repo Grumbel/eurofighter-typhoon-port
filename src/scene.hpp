@@ -59,6 +59,7 @@ public:
     Shape const* shape;
     Vector position;
     Attitude attitude;
+    bool standing = false; ///< on the ground, which never gets too close for draw()
   };
   std::vector<Mover> movers;
 
@@ -66,6 +67,10 @@ public:
   /// show things right in front of the camera. Call draw_near() after it.
   static constexpr double NEAR = 1000;
   void draw_near(Camera const& camera, int width, int height);
+
+  /// What draw() has used
+  Matrix const& view_projection() const { return m_view_projection; }
+  float near_plane() const { return m_near; }
 
   std::unique_ptr<Shape> make_shape(Model model);
 
@@ -103,6 +108,8 @@ private:
   std::unordered_map<std::string, std::unique_ptr<Shape>> m_shapes;
   std::vector<Shape const*> m_objects; ///< same order as in the world, may be null
   std::size_t m_weather = 0;
+  Matrix m_view_projection{};
+  float m_near = 1;
   Renderer::Color m_color{}; ///< of the light and the fog
 };
 

@@ -91,6 +91,7 @@ public:
   double airbrake() const { return m_airbrake; }
   bool on_ground() const { return m_on_ground; }
   bool crashed() const { return m_crashed; }
+  void crash() { m_crashed = true; m_velocity = {}; } ///< for example when hit
 
 private:
   void touch(double seconds, Controls const& controls, Surface const& surface);

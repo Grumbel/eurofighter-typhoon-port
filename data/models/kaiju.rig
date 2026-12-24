@@ -1,0 +1,14 @@
+# Points around which the parts turn: joint NAME PARENT X Y Z
+joint body - 0 38 -4
+joint head body 0 86 7
+joint jaw head 0 88.5 9
+joint leg_l - 12 38 -3
+joint leg_r - -12 38 -3
+joint arm_l body 14 70 5
+joint arm_r body -14 70 5
+joint tail1 - 0 36 -8
+joint tail2 tail1 0 27 -23
+joint tail3 tail2 0 18 -38
+joint tail4 tail3 0 11.5 -54
+joint tail5 tail4 0 7.5 -72
+joint tail6 tail5 0 5.5 -91

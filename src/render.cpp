@@ -161,6 +161,50 @@ out vec4 fragment;
 void main() { fragment = color; }
 )";
 
+constexpr char const* GLOW_VERTEX_SHADER = R"(#version 330 core
+layout(location = 0) in vec3 position;
+layout(location = 1) in vec2 place;
+layout(location = 2) in vec4 color;
+layout(location = 3) in float cloud;
+uniform mat4 view_projection;
+out float v_cloud;
+out vec2 v_place;
+out vec4 v_color;
+void main()
+{
+  v_place = place;
+  v_cloud = cloud;
+  v_color = color;
+  gl_Position = view_projection * vec4(position, 1.0);
+}
+)";
+
+constexpr char const* GLOW_FRAGMENT_SHADER = R"(#version 330 core
+in vec2 v_place;
+in vec4 v_color;
+in float v_cloud;
+out vec4 fragment;
+float random(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float noise(vec2 p)
+{
+  vec2 i = floor(p), f = smoothstep(0.0, 1.0, fract(p));
+  return mix(mix(random(i), random(i + vec2(1, 0)), f.x), mix(random(i + vec2(0, 1)), random(i + vec2(1, 1)), f.x), f.y);
+}
+void main()
+{
+  float edge = max(1.0 - dot(v_place, v_place), 0.0);
+  vec3 shade = vec3(1.0);
+  if (v_cloud != 0.0) {
+    vec2 p = v_place * 2.0 + v_cloud * vec2(17.0, 31.0);
+    float n = 0.55 * noise(p) + 0.3 * noise(p * 2.1) + 0.15 * noise(p * 4.3);
+    edge = smoothstep(0.25, 0.75, edge * 0.8 + n * 0.75 - 0.2) * min(edge * 3.0, 1.0);
+    shade = vec3(0.6 + 0.8 * n);
+  }
+  // The alpha of the vertex decides how much of the background is left
+  fragment = vec4(v_color.rgb * shade, v_color.a) * edge;
+}
+)";
+
 GLuint compile(GLenum type, char const* source)
 {
   GLuint const shader = gl::CreateShader(type);
@@ -247,6 +291,32 @@ Texture TextureCache::get(std::string const& base, std::string const& name)
     if (auto found = m_loader.texture(base, file)) { image = std::move(*found); }
     else { std::cerr << "missing texture: " << key << "\n"; }
   }
+  return add(key, image);
+}
+
+Texture TextureCache::get_file(std::string const& filename)
+{
+  auto const it = m_textures.find(filename);
+  if (it != m_textures.end()) { return it->second; }
+  std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> const loaded(SDL_LoadSurface(filename.c_str()), SDL_DestroySurface);
+  if (!loaded) {
+    std::cerr << "cannot load texture " << filename << ": " << SDL_GetError() << "\n";
+    return get("", "");
+  }
+  std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> const surface(
+    SDL_ConvertSurface(loaded.get(), SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
+  if (!surface) { throw std::runtime_error(SDL_GetError()); }
+  Image image{static_cast<std::uint32_t>(surface->w), static_cast<std::uint32_t>(surface->h), false, false, {}};
+  for (int y = 0; y < surface->h; ++y) {
+    auto const* row = static_cast<std::uint8_t const*>(surface->pixels) + y * surface->pitch;
+    image.rgba.insert(image.rgba.end(), row, row + surface->w * 4);
+  }
+  for (std::size_t i = 3; i < image.rgba.size(); i += 4) { image.blend = image.blend || image.rgba[i] < 255; }
+  return add(filename, image);
+}
+
+Texture TextureCache::add(std::string const& key, Image const& image)
+{
   Texture result{0, image.blend};
   glGenTextures(1, &result.id);
   glBindTexture(GL_TEXTURE_2D, result.id);
@@ -276,11 +346,13 @@ Renderable::Renderable(ModelLoader const& loader, TextureCache& textures, Model 
         }
         for (auto const& submesh : buffer.submeshes) {
           std::string const& name = level.mesh->materials[submesh.material];
-          Material const material = loader.material(model.base, name).value_or(Material{});
+          auto const own = model.materials.find(normalize_path(name));
+          Material const material = own != model.materials.end() ? own->second : loader.material(model.base, name).value_or(Material{});
           Call call{normalize_path(name), i, level.mesh.get(), static_cast<GLsizei>(submesh.indices.size()), indices.size(),
                         material.diffuse, {}, {}, Material::Combine::none, {}, material.lit(), material.additive(), false, true};
           call.diffuse[3] = material.alpha();
-          call.texture = textures.get(model.base, material.textures.empty() ? "" : material.textures.front());
+          if (own != model.materials.end() && !material.textures.empty()) { call.texture = textures.get_file(material.textures.front()); }
+          else { call.texture = textures.get(model.base, material.textures.empty() ? "" : material.textures.front()); }
           if (!material.scroll.empty()) { call.scroll = {material.scroll[0][0], material.scroll[0][1], 0, 0}; }
           if (material.textures.size() > 1 && (buffer.fvf >> 8 & 0xf) > 1) {
             call.texture2 = textures.get(model.base, material.textures[1]);
@@ -340,6 +412,8 @@ Renderer::Renderer(char const* title, int width, int height, bool visible)
   m_sky_program = link(SKY_VERTEX_SHADER, SKY_FRAGMENT_SHADER);
   gl::GenVertexArrays(1, &m_sky_array);
   m_line_program = link(LINE_VERTEX_SHADER, LINE_FRAGMENT_SHADER);
+  m_glow_program = link(GLOW_VERTEX_SHADER, GLOW_FRAGMENT_SHADER);
+  gl::GenVertexArrays(1, &m_glow_array);
   gl::GenVertexArrays(1, &m_line_array);
   gl::GenBuffers(1, &m_line_buffer);
   for (std::string const name : {"model", "view_projection", "image", "image2", "combine", "scroll", "diffuse", "light", "light_color", "ambient", "fog", "fog_range", "additive"}) {
@@ -403,6 +477,64 @@ void Renderer::begin_foreground(Matrix const& view_projection)
   glDepthMask(GL_TRUE);
   glClear(GL_DEPTH_BUFFER_BIT);
   gl::UniformMatrix4fv(m_uniforms["view_projection"], 1, GL_FALSE, view_projection.data());
+}
+
+void Renderer::draw_glows(std::vector<Glow> const& glows, Matrix const& view_projection, Vec3 const& right, Vec3 const& up, bool depth)
+{
+  struct Corner { Vec3 position; std::array<float, 2> place; std::array<float, 4> color; float cloud; };
+  std::vector<Corner> corners;
+  corners.reserve(glows.size() * 6);
+  auto const add = [](Vec3 const& p, Vec3 const& a, float s, Vec3 const& b, float t) {
+    return Vec3{p.x + a.x * s + b.x * t, p.y + a.y * s + b.y * t, p.z + a.z * s + b.z * t};
+  };
+  for (auto const& glow : glows) {
+    Vec3 const axis{glow.to.x - glow.from.x, glow.to.y - glow.from.y, glow.to.z - glow.from.z};
+    bool const streak = std::abs(axis.x) + std::abs(axis.y) + std::abs(axis.z) > 0;
+    float const alpha = glow.color[3];
+    std::array<float, 4> const color{glow.color[0] * alpha, glow.color[1] * alpha, glow.color[2] * alpha, glow.light ? 0 : alpha};
+    std::array<Corner, 4> quad;
+    if (streak) {
+      Vec3 side{axis.y * glow.from.z - axis.z * glow.from.y, axis.z * glow.from.x - axis.x * glow.from.z, axis.x * glow.from.y - axis.y * glow.from.x};
+      float const size = std::max(std::hypot(side.x, side.y, side.z), 1e-6f);
+      side = {side.x / size, side.y / size, side.z / size};
+      quad = {{{add(glow.from, side, -glow.radius, up, 0), {-1, 0}, color, 0}, {add(glow.from, side, glow.radius, up, 0), {1, 0}, color, 0},
+               {add(glow.to, side, glow.radius, up, 0), {1, 0}, color, 0}, {add(glow.to, side, -glow.radius, up, 0), {-1, 0}, color, 0}}};
+    } else {
+      float const r = glow.radius;
+      quad = {{{add(glow.from, right, -r, up, -r), {-1, -1}, color, 0}, {add(glow.from, right, r, up, -r), {1, -1}, color, 0},
+               {add(glow.from, right, r, up, r), {1, 1}, color, 0}, {add(glow.from, right, -r, up, r), {-1, 1}, color, 0}}};
+    }
+    for (std::size_t const i : {0, 1, 2, 0, 2, 3}) {
+      quad[i].cloud = glow.cloud;
+      corners.push_back(quad[i]);
+    }
+  }
+  if (corners.empty()) { return; }
+
+  glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+  glDisable(GL_POLYGON_OFFSET_FILL);
+  glDisable(GL_CULL_FACE);
+  if (!depth) { glDisable(GL_DEPTH_TEST); }
+  glDepthMask(GL_FALSE);
+  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  gl::UseProgram(m_glow_program);
+  gl::UniformMatrix4fv(gl::GetUniformLocation(m_glow_program, "view_projection"), 1, GL_FALSE, view_projection.data());
+  gl::BindVertexArray(m_glow_array);
+  gl::BindBuffer(GL_ARRAY_BUFFER, m_line_buffer);
+  gl::BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(corners.size() * sizeof(Corner)), corners.data(), GL_STREAM_DRAW);
+  auto const attribute = [](GLuint index, GLint size, std::size_t offset) {
+    gl::EnableVertexAttribArray(index);
+    gl::VertexAttribPointer(index, size, GL_FLOAT, GL_FALSE, sizeof(Corner), reinterpret_cast<void const*>(offset));
+  };
+  attribute(0, 3, offsetof(Corner, position));
+  attribute(1, 2, offsetof(Corner, place));
+  attribute(2, 4, offsetof(Corner, color));
+  attribute(3, 1, offsetof(Corner, cloud));
+  glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(corners.size()));
+  glEnable(GL_DEPTH_TEST);
+  glEnable(GL_CULL_FACE);
+  glDepthMask(GL_TRUE);
+  gl::UseProgram(m_program);
 }
 
 void Renderer::draw_lines(std::vector<std::array<float, 2>> const& points, Color const& color, int width, int height)

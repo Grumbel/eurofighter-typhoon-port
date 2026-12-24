@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 Ingo Ruhnke <grumbel@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-or-later
+newmtl hide
+Kd 0.80 0.88 0.74
+map_Kd kaiju_hide.png
+newmtl belly
+Kd 1.00 0.93 0.72
+map_Kd kaiju_hide.png
+newmtl plate
+Kd 0.95 0.92 0.82
+newmtl tooth
+Kd 0.90 0.86 0.74
+newmtl mouth
+Kd 0.55 0.12 0.12
+newmtl eye
+Ke 1.00 0.75 0.15

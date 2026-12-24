@@ -227,10 +227,39 @@ void Traffic::add_flight(Campaign const& campaign, std::string const& type, std:
   }
 }
 
+bool Traffic::hit(std::size_t index, double damage)
+{
+  Plane& plane = m_planes.at(index);
+  if (plane.state != Plane::State::flying) { return false; }
+  plane.health -= damage;
+  if (plane.health > 0) { return false; }
+  plane.state = Plane::State::falling;
+  // The next one of the flight takes over
+  std::optional<std::size_t> leader;
+  for (std::size_t i = 0; i < m_planes.size(); ++i) {
+    Plane& other = m_planes[i];
+    if (other.leader != index || other.state != Plane::State::flying) { continue; }
+    other.leader = leader;
+    if (!leader) {
+      leader = i;
+      other.route = plane.route;
+      other.target = plane.target;
+    }
+  }
+  return true;
+}
+
 void Traffic::step(double seconds)
 {
   for (std::size_t i = 0; i < m_planes.size(); ++i) {
     Plane& plane = m_planes[i];
+    if (plane.state == Plane::State::gone) { continue; }
+    if (plane.state == Plane::State::falling) {
+      plane.climb = approach(plane.climb, -1.2, 0.25 * seconds);
+      plane.bank = wrap(plane.bank + 2.5 * seconds);
+      plane.position = plane.position + plane.velocity() * seconds;
+      continue;
+    }
     double bank = 0;
     double speed = plane.type->speed;
     double height = 0;

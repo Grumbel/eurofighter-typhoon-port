@@ -79,6 +79,10 @@ public:
     double heading = 0, climb = 0, bank = 0; ///< in radians
     double speed = 0;
 
+    enum class State { flying, falling, gone };
+    State state = State::flying;
+    double health = 10;
+
     Attitude attitude() const;
     Vector velocity() const { return attitude().forward * speed; }
   };
@@ -90,6 +94,12 @@ public:
 
   void step(double seconds);
   std::vector<Plane> const& planes() const { return m_planes; }
+
+  /// Returns whether this was enough to make it fall
+  bool hit(std::size_t index, double damage);
+
+  /// Remove one that has reached the ground
+  void remove(std::size_t index) { m_planes.at(index).state = Plane::State::gone; }
 
 private:
   void add_flight(Campaign const& campaign, std::string const& type, std::vector<Campaign::Route::Point> const& route, int count);
